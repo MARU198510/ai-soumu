@@ -40,6 +40,7 @@ export default async function Dashboard() {
       <Top title={`こんにちは、${s.name}さん`} lead={`${ymd(now)} の状況です。やることが ${todo} 件あります。`}>
         <Link className="btn pri" href="/orders/new">受注を登録</Link>
         <Link className="btn" href="/customers/new">顧客を追加</Link>
+        <Link className="btn" href="/ai">AIに聞く</Link>
       </Top>
       <div className="kpis">
         <div className="kpi"><div className="l">今月の売上（税抜）</div><div className="v">{yen(cur)}</div>

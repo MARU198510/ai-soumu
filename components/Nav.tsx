@@ -19,12 +19,14 @@ const I: Record<string, string> = {
   check: "M9 4h6v3H9zM6 5H5v16h14V5h-1M8 13l3 3 5-6",
   register: "M4 10h16v10H4zM7 4h10v6H7zM8 14h2M12 14h2M16 14h0M8 17h8",
   chart: "M4 20V10M10 20V4M16 20v-7M2 20h20",
+  spark: "M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z",
   gear: "M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1",
 };
 
 type Item = { href: string; label: string; icon: string; group?: string };
 export const ADMIN_NAV: Item[] = [
   { href: "/dashboard", label: "ホーム", icon: "home" },
+  { href: "/ai", label: "AIアシスタント", icon: "spark" },
   { href: "/customers", label: "顧客", icon: "people", group: "営業" },
   { href: "/orders", label: "受注", icon: "cart", group: "営業" },
   { href: "/invoices", label: "請求書", icon: "doc", group: "営業" },
