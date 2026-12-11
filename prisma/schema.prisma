@@ -35,20 +35,26 @@ enum AccountType {
 }
 
 model Company {
-  id            String   @id @default(cuid())
-  name          String
-  address       String?
-  phone         String?
-  invoiceRegNo  String?
-  bankInfo      String?
-  invoicePrefix String   @default("INV-")
-  orderPrefix   String   @default("SO-")
-  invoiceSeq    Int      @default(0)
-  orderSeq      Int      @default(0)
-  poPrefix      String   @default("PO-")
-  poSeq         Int      @default(0)
-  posSeq        Int      @default(0)
-  createdAt     DateTime @default(now())
+  id             String   @id @default(cuid())
+  name           String
+  address        String?
+  phone          String?
+  invoiceRegNo   String?
+  bankInfo       String?
+  invoicePrefix  String   @default("INV-")
+  orderPrefix    String   @default("SO-")
+  invoiceSeq     Int      @default(0)
+  orderSeq       Int      @default(0)
+  poPrefix       String   @default("PO-")
+  poSeq          Int      @default(0)
+  // 給与の設定
+  healthRate     Decimal  @default(9.85) @db.Decimal(5, 3) // 協会けんぽ 健康保険料率（%・労使合計）
+  kenpoPref      String   @default("東京都")
+  empInsKind     String   @default("一般") // 雇用保険の事業の種類
+  scheduledHours Int      @default(160) // 月の所定労働時間
+  payDay         Int      @default(25)
+  posSeq         Int      @default(0)
+  createdAt      DateTime @default(now())
 
   users          User[]
   customers      Customer[]
@@ -252,19 +258,39 @@ model JournalLine {
 }
 
 model Employee {
-  id          String       @id @default(cuid())
-  companyId   String
-  company     Company      @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  code        String
-  name        String
-  department  String?
-  baseSalary  Int
-  commute     Int          @default(0)
-  hiredOn     DateTime?
-  active      Boolean      @default(true)
-  user        User?
-  attendances Attendance[]
-  payslips    Payslip[]
+  id                 String              @id @default(cuid())
+  companyId          String
+  company            Company             @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  code               String
+  name               String
+  department         String?
+  baseSalary         Int
+  commute            Int                 @default(0)
+  hiredOn            DateTime?
+  leftOn             DateTime?
+  birthDate          DateTime?
+  gender             String?
+  address            String?
+  jobTitle           String?
+  positionAllowance  Int                 @default(0)
+  housingAllowance   Int                 @default(0)
+  familyAllowance    Int                 @default(0)
+  fixedOvertimePay   Int                 @default(0)
+  dependents         Int                 @default(0) // 源泉控除対象の扶養親族等の数（配偶者を含む）
+  residentTaxMonthly Int                 @default(0) // 住民税（特別徴収）の月額
+  stdMonthly         Int? // 標準報酬月額（未設定なら固定的賃金から自動）
+  socialIns          Boolean             @default(true) // 社会保険の加入
+  employmentInsured  Boolean             @default(true)
+  bankAccount        String?
+  emergencyContact   String?
+  active             Boolean             @default(true)
+  user               User?
+  attendances        Attendance[]
+  payslips           Payslip[]
+  bonusSlips         BonusSlip[]
+  leaveGrants        LeaveGrant[]
+  leaveRequests      LeaveRequest[]
+  yearEnd            YearEndAdjustment[]
 
   @@unique([companyId, code])
 }
@@ -300,9 +326,18 @@ model Payslip {
   employee      Employee   @relation(fields: [employeeId], references: [id], onDelete: Cascade)
   base          Int
   commute       Int
+  allowances    Int        @default(0)
   overtimePay   Int        @default(0)
+  absenceDeduct Int        @default(0)
   gross         Int
+  stdMonthly    Int        @default(0)
+  overtimeMin   Int        @default(0)
+  lateNightMin  Int        @default(0)
+  holidayMin    Int        @default(0)
+  workDays      Int        @default(0)
   healthIns     Int
+  careIns       Int        @default(0)
+  childSupport  Int        @default(0)
   pension       Int
   employmentIns Int
   incomeTax     Int
@@ -457,4 +492,83 @@ model PosSaleLine {
   unitPrice Int
   unitCost  Int
   taxRate   Int     @default(10)
+}
+
+model BonusRun {
+  id        String      @id @default(cuid())
+  companyId String
+  name      String
+  paidOn    DateTime
+  createdAt DateTime    @default(now())
+  slips     BonusSlip[]
+
+  @@index([companyId])
+}
+
+model BonusSlip {
+  id            String   @id @default(cuid())
+  runId         String
+  run           BonusRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+  employeeId    String
+  employee      Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  amount        Int
+  stdBonus      Int
+  healthIns     Int
+  careIns       Int
+  childSupport  Int
+  pension       Int
+  employmentIns Int
+  incomeTax     Int
+  deductions    Int
+  net           Int
+}
+
+model LeaveGrant {
+  id         String   @id @default(cuid())
+  employeeId String
+  employee   Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  grantedOn  DateTime
+  expiresOn  DateTime
+  days       Float
+  createdAt  DateTime @default(now())
+
+  @@unique([employeeId, grantedOn])
+}
+
+model LeaveRequest {
+  id         String   @id @default(cuid())
+  employeeId String
+  employee   Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  date       String
+  days       Float    @default(1)
+  reason     String?
+  status     String   @default("申請中") // 申請中 / 承認 / 却下
+  createdAt  DateTime @default(now())
+}
+
+model YearEndAdjustment {
+  id                String    @id @default(cuid())
+  employeeId        String
+  employee          Employee  @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  year              Int
+  lifeInsurance     Int       @default(0)
+  earthquakeIns     Int       @default(0)
+  smallBizMutual    Int       @default(0)
+  hasSpouse         Boolean   @default(false)
+  dependents        Int       @default(0)
+  otherSocialIns    Int       @default(0)
+  housingLoanCredit Int       @default(0)
+  // 計算結果
+  totalPay          Int       @default(0)
+  employmentIncome  Int       @default(0)
+  socialIns         Int       @default(0)
+  deductionsTotal   Int       @default(0)
+  taxable           Int       @default(0)
+  annualTax         Int       @default(0)
+  withheld          Int       @default(0)
+  difference        Int       @default(0)
+  finalizedAt       DateTime?
+  updatedAt         DateTime  @updatedAt
+
+  @@unique([employeeId, year])
 }

@@ -1,7 +1,10 @@
 import { db, type Tx } from "./db";
 import { ACC, postJournal } from "./accounts";
 import { addDays, calcTotals, ym } from "./format";
-import { calcPay, overtimeMinutes } from "./payroll";
+import { calcMonthly, summarize } from "./payroll";
+import { EMP_INS, EMP_INS_BEFORE_2026_04 } from "./rates";
+
+const employerEmpIns = (ym: string, kind: string, wage: number) => Math.floor((wage * ((ym >= "2026-04" ? EMP_INS : EMP_INS_BEFORE_2026_04)[kind] ?? EMP_INS["一般"]).employer) / 1000);
 
 import { OpError } from "./errors";
 import { adjustStock, defaultWarehouse, movingAverage } from "./stock";
@@ -126,24 +129,32 @@ export async function receiveStock(companyId: string, productId: string, qty: nu
   });
 }
 
-/** 給与確定 → 明細作成・給与手当/預り金/現金預金 */
+/** 給与確定 → 明細作成・給与手当/預り金/現金預金、会社負担の法定福利費/未払金 */
 export async function confirmPayroll(companyId: string, yearMonth: string, payDate: Date) {
   return db.$transaction(async (tx) => {
     const exists = await tx.payrollRun.findUnique({ where: { companyId_yearMonth: { companyId, yearMonth } } });
     if (exists) throw new OpError(`${yearMonth} の給与はすでに確定しています`);
+    const co = await tx.company.findUniqueOrThrow({ where: { id: companyId } });
+    const cp = { healthRate: Number(co.healthRate), empInsKind: co.empInsKind, scheduledHours: co.scheduledHours };
     const emps = await tx.employee.findMany({ where: { companyId, active: true }, include: { attendances: { where: { workDate: { startsWith: yearMonth } } } } });
     if (!emps.length) throw new OpError("在籍中の従業員がいません");
     const run = await tx.payrollRun.create({ data: { companyId, yearMonth } });
-    let gross = 0, ded = 0;
+    let gross = 0, ded = 0, employer = 0;
     for (const e of emps) {
-      const p = calcPay({ baseSalary: e.baseSalary, commute: e.commute, overtimeMinutes: overtimeMinutes(e.attendances) });
+      const p = calcMonthly(e, yearMonth, cp, summarize(e.attendances));
       gross += p.gross; ded += p.deductions;
+      employer += p.healthIns + p.careIns + p.childSupport + p.pension + employerEmpIns(yearMonth, co.empInsKind, e.employmentInsured ? p.gross : 0);
       await tx.payslip.create({ data: { runId: run.id, employeeId: e.id, ...p } });
     }
     await postJournal(tx, companyId, {
       date: payDate, memo: `${yearMonth} 給与支給`, source: "給与", sourceRef: run.id,
       lines: [{ code: ACC.salary, debit: gross }, { code: ACC.withheld, credit: ded }, { code: ACC.cash, credit: gross - ded }],
     });
+    if (employer > 0)
+      await postJournal(tx, companyId, {
+        date: payDate, memo: `${yearMonth} 社会保険料・労働保険料（会社負担）`, source: "給与", sourceRef: run.id,
+        lines: [{ code: "612", debit: employer }, { code: ACC.accrued, credit: employer }],
+      });
     return run;
   });
 }

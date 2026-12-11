@@ -18,6 +18,7 @@ export const DEFAULT_ACCOUNTS: { code: string; name: string; type: AccountType }
   { code: "515", name: "棚卸減耗損", type: "EXPENSE" },
   { code: "611", name: "給与手当", type: "EXPENSE" },
   { code: "612", name: "法定福利費", type: "EXPENSE" },
+  { code: "613", name: "賞与", type: "EXPENSE" },
   { code: "621", name: "地代家賃", type: "EXPENSE" },
   { code: "631", name: "水道光熱費", type: "EXPENSE" },
   { code: "641", name: "通信費", type: "EXPENSE" },

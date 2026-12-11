@@ -19,6 +19,7 @@ const I: Record<string, string> = {
   check: "M9 4h6v3H9zM6 5H5v16h14V5h-1M8 13l3 3 5-6",
   register: "M4 10h16v10H4zM7 4h10v6H7zM8 14h2M12 14h2M16 14h0M8 17h8",
   chart: "M4 20V10M10 20V4M16 20v-7M2 20h20",
+  gear: "M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1",
 };
 
 type Item = { href: string; label: string; icon: string; group?: string };
@@ -34,10 +35,11 @@ export const ADMIN_NAV: Item[] = [
   { href: "/pos", label: "レジ", icon: "register", group: "店舗" },
   { href: "/pos/sales", label: "レジ売上", icon: "chart", group: "店舗" },
   { href: "/accounting", label: "会計", icon: "book", group: "経理" },
-  { href: "/hr", label: "従業員・給与", icon: "badge", group: "人事" },
+  { href: "/hr", label: "人事・給与", icon: "badge", group: "人事" },
   { href: "/me", label: "自分の勤怠", icon: "clock", group: "人事" },
   { href: "/admin/users", label: "アカウント", icon: "key", group: "管理" },
   { href: "/admin/audit", label: "操作の記録", icon: "list", group: "管理" },
+  { href: "/settings", label: "会社の設定", icon: "gear", group: "管理" },
 ];
 export const EMP_NAV: Item[] = [{ href: "/me", label: "勤怠と給与", icon: "clock" }];
 

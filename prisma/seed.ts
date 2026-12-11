@@ -5,7 +5,8 @@ import { ACC, postJournal } from "../lib/accounts";
 import { confirmOrder, createOrder, issueInvoice, recordPayment, confirmPayroll } from "../lib/ops";
 import { adjustStock } from "../lib/stock";
 import { completeSale, createPurchaseOrder, payPurchaseOrder, placePurchaseOrder, posTotals, receivePurchaseOrder, taxIncluded } from "../lib/inventory-ops";
-import { addDays, lastMonths, parseYmd, todayStr } from "../lib/format";
+import { addDays, lastMonths, parseYmd, todayStr, ymd } from "../lib/format";
+import { confirmBonus, grantDueLeave } from "../lib/hr-ops";
 import bcrypt from "bcryptjs";
 
 const DEMO_EMAIL = "demo@example.com";
@@ -100,30 +101,42 @@ async function main() {
     await adjustStock(tx, { productId: p.id, warehouseId: wh.id, delta: 3 - p.stock, kind: "出庫", memo: "社内で使用" });
   });
 
-  const empData: [string, string, string, number, number][] = [
-    ["E001", "山本 さくら", "営業部", 320000, 12000],
-    ["E002", "中村 拓也", "経理部", 290000, 8000],
-    ["E003", "小林 彩", "物流部", 260000, 15000],
+  const empData = [
+    { code: "E001", name: "山本 さくら", department: "営業部", jobTitle: "営業", gender: "女性", baseSalary: 320000, commute: 12000, positionAllowance: 20000, familyAllowance: 0, dependents: 0, residentTaxMonthly: 15800, birthDate: "1994-06-12", hiredOn: "2023-04-01", address: "東京都世田谷区桜1-2-3" },
+    { code: "E002", name: "中村 拓也", department: "経理部", jobTitle: "経理", gender: "男性", baseSalary: 290000, commute: 8000, positionAllowance: 0, familyAllowance: 10000, dependents: 2, residentTaxMonthly: 9200, birthDate: "1979-11-03", hiredOn: "2019-10-01", address: "神奈川県川崎市中原区1-4-5" },
+    { code: "E003", name: "小林 彩", department: "物流部", jobTitle: "倉庫管理", gender: "女性", baseSalary: 260000, commute: 15000, positionAllowance: 0, familyAllowance: 0, dependents: 0, residentTaxMonthly: 0, birthDate: "2001-02-20", hiredOn: "2026-04-01", address: "埼玉県川口市本町2-6-7" },
   ];
   const emps = [];
-  for (const [code, name, department, baseSalary, commute] of empData)
-    emps.push(await db.employee.create({ data: { companyId: cid, code, name, department, baseSalary, commute, hiredOn: parseYmd("2023-04-01") } }));
+  for (const x of empData)
+    emps.push(await db.employee.create({ data: { companyId: cid, ...x, birthDate: parseYmd(x.birthDate), hiredOn: parseYmd(x.hiredOn) } }));
   await db.user.create({ data: { companyId: cid, email: "staff@example.com", name: emps[0].name, role: "EMPLOYEE", employeeId: emps[0].id, canUsePos: true, passwordHash: await bcrypt.hash("staff-pass-2026", 10) } });
 
-  // 今月の勤怠（平日）
+  // 4月から今日までの勤怠（平日、入社日以降）
   const today = todayStr();
-  const ms = months[5].from;
-  for (let d = new Date(ms); d.getTime() < now.getTime(); d = addDays(d, 1)) {
+  for (let d = parseYmd(`${today.slice(0, 4)}-04-01`); d.getTime() < now.getTime(); d = addDays(d, 1)) {
     const key = new Date(d.getTime() + 9 * 3600e3).toISOString().slice(0, 10);
     const dow = new Date(key + "T12:00:00+09:00").getUTCDay();
     if (dow === 0 || dow === 6 || key === today) continue;
+    const dd = Number(key.slice(8));
     for (const [i, e] of emps.entries()) {
-      const outH = 18 + ((i + d.getUTCDate()) % 3);
-      await db.attendance.create({ data: { employeeId: e.id, workDate: key, clockIn: new Date(`${key}T09:0${i}:00+09:00`), clockOut: new Date(`${key}T${outH}:${i}5:00+09:00`) } });
+      if (key < ymd(e.hiredOn!)) continue;
+      if ((dd + i * 5) % 23 === 0) continue; // ときどき休み
+      const outH = 18 + ((i + dd) % 3) + (i === 0 && dd % 4 === 0 ? 3 : 0);
+      await db.attendance.create({ data: { employeeId: e.id, workDate: key, clockIn: new Date(`${key}T09:0${i}:00+09:00`), clockOut: new Date(`${key}T${String(outH).padStart(2, "0")}:${i}5:00+09:00`) } });
     }
   }
-  // 前月の給与は確定済み
-  await confirmPayroll(cid, months[4].key, addDays(months[5].from, 24));
+  // 4月から前月までの給与は確定済み
+  const y0 = Number(today.slice(0, 4)), m0 = Number(today.slice(5, 7));
+  for (let m = 4; m < m0; m++) {
+    const ym = `${y0}-${String(m).padStart(2, "0")}`;
+    await confirmPayroll(cid, ym, parseYmd(`${ym}-25`));
+  }
+  if (m0 > 7) await confirmBonus(cid, "夏季賞与", parseYmd(`${y0}-07-10`), { [emps[0].id]: 500000, [emps[1].id]: 450000, [emps[2].id]: 150000 });
+  // 有給休暇
+  await grantDueLeave(cid, now);
+  for (const [i, dd] of [[0, "05-02"], [0, "08-14"], [1, "06-20"], [1, "09-12"], [1, "11-21"]] as [number, string][])
+    await db.leaveRequest.create({ data: { employeeId: emps[i].id, date: `${y0}-${dd}`, days: 1, status: "承認" } });
+  await db.leaveRequest.create({ data: { employeeId: emps[0].id, date: ymd(addDays(now, 10)), days: 1, reason: "私用のため", status: "申請中" } });
   await db.auditLog.create({ data: { companyId: cid, userName: "システム", action: "サンプルデータを作成" } });
   console.log("seed ok: demo@example.com / demo-pass-2026, staff@example.com / staff-pass-2026");
 }
