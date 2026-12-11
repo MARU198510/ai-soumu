@@ -1,0 +1,310 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  ADMIN
+  EMPLOYEE
+}
+
+enum OrderStatus {
+  RECEIVED
+  CONFIRMED
+  CANCELLED
+}
+
+enum InvoiceStatus {
+  DRAFT
+  ISSUED
+  PARTIAL
+  PAID
+  VOID
+}
+
+enum AccountType {
+  ASSET
+  LIABILITY
+  EQUITY
+  REVENUE
+  EXPENSE
+}
+
+model Company {
+  id            String   @id @default(cuid())
+  name          String
+  address       String?
+  phone         String?
+  invoiceRegNo  String?
+  bankInfo      String?
+  invoicePrefix String   @default("INV-")
+  orderPrefix   String   @default("SO-")
+  invoiceSeq    Int      @default(0)
+  orderSeq      Int      @default(0)
+  createdAt     DateTime @default(now())
+
+  users       User[]
+  customers   Customer[]
+  products    Product[]
+  orders      Order[]
+  invoices    Invoice[]
+  accounts    Account[]
+  journals    JournalEntry[]
+  employees   Employee[]
+  payrollRuns PayrollRun[]
+  auditLogs   AuditLog[]
+}
+
+model User {
+  id                 String    @id @default(cuid())
+  companyId          String
+  company            Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  email              String    @unique
+  name               String
+  passwordHash       String
+  role               Role      @default(EMPLOYEE)
+  mustChangePassword Boolean   @default(false)
+  active             Boolean   @default(true)
+  employeeId         String?   @unique
+  employee           Employee? @relation(fields: [employeeId], references: [id], onDelete: SetNull)
+  createdAt          DateTime  @default(now())
+  lastLoginAt        DateTime?
+}
+
+model Customer {
+  id        String         @id @default(cuid())
+  companyId String
+  company   Company        @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  name      String
+  contact   String?
+  email     String?
+  phone     String?
+  address   String?
+  industry  String?
+  memo      String?
+  createdAt DateTime       @default(now())
+  orders    Order[]
+  invoices  Invoice[]
+  notes     CustomerNote[]
+
+  @@index([companyId])
+}
+
+model CustomerNote {
+  id         String   @id @default(cuid())
+  customerId String
+  customer   Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  kind       String
+  body       String
+  author     String
+  createdAt  DateTime @default(now())
+}
+
+model Product {
+  id        String          @id @default(cuid())
+  companyId String
+  company   Company         @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  code      String
+  name      String
+  unitPrice Int
+  unitCost  Int
+  stock     Int             @default(0)
+  reorderAt Int             @default(0)
+  createdAt DateTime        @default(now())
+  movements StockMovement[]
+
+  @@unique([companyId, code])
+}
+
+model StockMovement {
+  id        String   @id @default(cuid())
+  productId String
+  product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  kind      String
+  qty       Int
+  memo      String?
+  createdAt DateTime @default(now())
+}
+
+model Order {
+  id         String      @id @default(cuid())
+  companyId  String
+  company    Company     @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  number     String
+  customerId String
+  customer   Customer    @relation(fields: [customerId], references: [id])
+  orderDate  DateTime
+  status     OrderStatus @default(RECEIVED)
+  lines      OrderLine[]
+  invoice    Invoice?
+  createdAt  DateTime    @default(now())
+
+  @@unique([companyId, number])
+}
+
+model OrderLine {
+  id          String  @id @default(cuid())
+  orderId     String
+  order       Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  productId   String?
+  description String
+  qty         Int
+  unitPrice   Int
+  taxRate     Int     @default(10)
+}
+
+model Invoice {
+  id         String        @id @default(cuid())
+  companyId  String
+  company    Company       @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  number     String
+  customerId String
+  customer   Customer      @relation(fields: [customerId], references: [id])
+  orderId    String?       @unique
+  order      Order?        @relation(fields: [orderId], references: [id])
+  issueDate  DateTime
+  dueDate    DateTime
+  status     InvoiceStatus @default(DRAFT)
+  subtotal   Int           @default(0)
+  tax        Int           @default(0)
+  total      Int           @default(0)
+  paid       Int           @default(0)
+  lines      InvoiceLine[]
+  payments   Payment[]
+  createdAt  DateTime      @default(now())
+
+  @@unique([companyId, number])
+}
+
+model InvoiceLine {
+  id          String  @id @default(cuid())
+  invoiceId   String
+  invoice     Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  productId   String?
+  description String
+  qty         Int
+  unitPrice   Int
+  unitCost    Int     @default(0)
+  taxRate     Int     @default(10)
+}
+
+model Payment {
+  id        String   @id @default(cuid())
+  invoiceId String
+  invoice   Invoice  @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  amount    Int
+  paidOn    DateTime
+  createdAt DateTime @default(now())
+}
+
+model Account {
+  id        String        @id @default(cuid())
+  companyId String
+  company   Company       @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  code      String
+  name      String
+  type      AccountType
+  lines     JournalLine[]
+
+  @@unique([companyId, code])
+}
+
+model JournalEntry {
+  id        String        @id @default(cuid())
+  companyId String
+  company   Company       @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  date      DateTime
+  memo      String
+  source    String
+  sourceRef String?
+  lines     JournalLine[]
+  createdAt DateTime      @default(now())
+
+  @@index([companyId, date])
+}
+
+model JournalLine {
+  id        String       @id @default(cuid())
+  entryId   String
+  entry     JournalEntry @relation(fields: [entryId], references: [id], onDelete: Cascade)
+  accountId String
+  account   Account      @relation(fields: [accountId], references: [id])
+  debit     Int          @default(0)
+  credit    Int          @default(0)
+}
+
+model Employee {
+  id          String       @id @default(cuid())
+  companyId   String
+  company     Company      @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  code        String
+  name        String
+  department  String?
+  baseSalary  Int
+  commute     Int          @default(0)
+  hiredOn     DateTime?
+  active      Boolean      @default(true)
+  user        User?
+  attendances Attendance[]
+  payslips    Payslip[]
+
+  @@unique([companyId, code])
+}
+
+model Attendance {
+  id         String    @id @default(cuid())
+  employeeId String
+  employee   Employee  @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  workDate   String
+  clockIn    DateTime?
+  clockOut   DateTime?
+  breakMin   Int       @default(60)
+
+  @@unique([employeeId, workDate])
+}
+
+model PayrollRun {
+  id          String    @id @default(cuid())
+  companyId   String
+  company     Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  yearMonth   String
+  confirmedAt DateTime  @default(now())
+  payslips    Payslip[]
+
+  @@unique([companyId, yearMonth])
+}
+
+model Payslip {
+  id            String     @id @default(cuid())
+  runId         String
+  run           PayrollRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+  employeeId    String
+  employee      Employee   @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  base          Int
+  commute       Int
+  overtimePay   Int        @default(0)
+  gross         Int
+  healthIns     Int
+  pension       Int
+  employmentIns Int
+  incomeTax     Int
+  residentTax   Int
+  deductions    Int
+  net           Int
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  companyId String
+  company   Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  userName  String
+  action    String
+  target    String?
+  createdAt DateTime @default(now())
+
+  @@index([companyId, createdAt])
+}

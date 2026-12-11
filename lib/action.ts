@@ -1,0 +1,27 @@
+import "server-only";
+import { redirect } from "next/navigation";
+import { OpError } from "./ops";
+
+/** 処理結果をクエリで画面に返す（PRG パターン） */
+export function back(path: string, msg: { ok?: string; error?: string }): never {
+  const u = new URLSearchParams();
+  if (msg.ok) u.set("ok", msg.ok);
+  if (msg.error) u.set("error", msg.error);
+  redirect(`${path}${path.includes("?") ? "&" : "?"}${u}`);
+}
+
+export async function attempt(path: string, ok: string, fn: () => Promise<unknown>): Promise<never> {
+  try {
+    await fn();
+  } catch (e) {
+    if (e instanceof OpError) back(path, { error: e.message });
+    throw e;
+  }
+  back(path, { ok });
+}
+
+export const str = (f: FormData, k: string) => String(f.get(k) ?? "").trim();
+export const int = (f: FormData, k: string) => {
+  const n = Number(String(f.get(k) ?? "").replace(/[,，¥円\s]/g, ""));
+  return Number.isFinite(n) ? Math.round(n) : NaN;
+};
