@@ -1,4 +1,5 @@
 "use server";
+import { registrationOpen } from "@/lib/signup";
 import { redirect } from "next/navigation";
 import { db } from "@/lib/db";
 import { audit, checkPassword, endSession, getSession, hashPassword, passwordProblem, startSession } from "@/lib/auth";
@@ -16,6 +17,7 @@ export async function login(f: FormData) {
 }
 
 export async function register(f: FormData) {
+  if (!(await registrationOpen())) back("/register", { error: "新しい会社の登録は受け付けていません" });
   const company = str(f, "company"), adminName = str(f, "name"), email = str(f, "email").toLowerCase(), password = str(f, "password");
   if (!company || !adminName || !email) back("/register", { error: "すべての項目を入力してください" });
   const p = passwordProblem(password);

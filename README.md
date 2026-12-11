@@ -80,6 +80,19 @@ npm run dev                 # http://localhost:3000
 
 テスト：`npm test`　型チェック：`npm run lint`
 
+## 公開のしかた（Vercel ＋ Neon）
+
+1. **Neon**（https://neon.tech）でプロジェクトを作り、接続文字列を2つ控える：接続プールあり（`-pooler` を含む）と、なし（Direct）。
+2. **Vercel**（https://vercel.com）で GitHub の `ai-soumu` リポジトリを Import する。
+3. Import 画面の Environment Variables に次を登録して Deploy する。
+   - `DATABASE_URL`：Neon の接続プールありの文字列
+   - `DIRECT_URL`：Neon の接続プールなしの文字列
+   - `AUTH_SECRET`：32文字以上のランダムな文字列
+   - `ANTHROPIC_API_KEY`：Anthropic の APIキー（AI機能を使う場合）
+4. 公開されたURLの `/register` で自社の会社アカウントを作る。最初の1社を作ると、それ以降の会社登録は自動で閉じます（`ALLOW_REGISTER=true` で再び開けます）。
+
+ビルド時に `vercel-build`（`prisma migrate deploy && next build`）が動き、データベースの表が自動で作られます。サンプルデータは本番には入りません。
+
 ## 技術構成
 
 Next.js 15（App Router・Server Actions）/ TypeScript / PostgreSQL / Prisma 6 / Anthropic SDK（Claude）

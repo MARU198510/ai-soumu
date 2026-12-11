@@ -4,7 +4,9 @@ generator client {
 
 datasource db {
   provider = "postgresql"
-  url      = env("DATABASE_URL")
+  url       = env("DATABASE_URL")
+  // マイグレーション用の直接接続（Neon などの接続プールを使う場合）。ローカルでは DATABASE_URL と同じでよい
+  directUrl = env("DIRECT_URL")
 }
 
 enum Role {
