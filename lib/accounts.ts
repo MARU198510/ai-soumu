@@ -13,7 +13,9 @@ export const DEFAULT_ACCOUNTS: { code: string; name: string; type: AccountType }
   { code: "311", name: "資本金", type: "EQUITY" },
   { code: "321", name: "繰越利益剰余金", type: "EQUITY" },
   { code: "411", name: "売上高", type: "REVENUE" },
+  { code: "421", name: "雑収入", type: "REVENUE" },
   { code: "511", name: "売上原価", type: "EXPENSE" },
+  { code: "515", name: "棚卸減耗損", type: "EXPENSE" },
   { code: "611", name: "給与手当", type: "EXPENSE" },
   { code: "612", name: "法定福利費", type: "EXPENSE" },
   { code: "621", name: "地代家賃", type: "EXPENSE" },
@@ -26,6 +28,7 @@ export const DEFAULT_ACCOUNTS: { code: string; name: string; type: AccountType }
 export const ACC = {
   cash: "111", ar: "131", inventory: "141", taxPaid: "151", ap: "211", accrued: "221",
   withheld: "231", taxReceived: "241", capital: "311", sales: "411", cogs: "511", salary: "611",
+  shrinkage: "515", otherIncome: "421",
 } as const;
 
 export type PostLine = { code: string; debit?: number; credit?: number };

@@ -14,6 +14,11 @@ const I: Record<string, string> = {
   key: "M15 7a4 4 0 1 1-3.9 5H3v3h3v-3M12 12",
   list: "M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01",
   out: "M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10",
+  truck: "M3 6h11v10H3zM14 10h4l3 3v3h-7M7 19a2 2 0 1 0 0-.01M17 19a2 2 0 1 0 0-.01",
+  factory: "M3 21V10l6 3V10l6 3V6h6v15zM7 17h2M12 17h2M17 17h2",
+  check: "M9 4h6v3H9zM6 5H5v16h14V5h-1M8 13l3 3 5-6",
+  register: "M4 10h16v10H4zM7 4h10v6H7zM8 14h2M12 14h2M16 14h0M8 17h8",
+  chart: "M4 20V10M10 20V4M16 20v-7M2 20h20",
 };
 
 type Item = { href: string; label: string; icon: string; group?: string };
@@ -23,6 +28,11 @@ export const ADMIN_NAV: Item[] = [
   { href: "/orders", label: "受注", icon: "cart", group: "営業" },
   { href: "/invoices", label: "請求書", icon: "doc", group: "営業" },
   { href: "/inventory", label: "在庫", icon: "box", group: "在庫" },
+  { href: "/purchasing", label: "発注", icon: "truck", group: "在庫" },
+  { href: "/suppliers", label: "仕入先", icon: "factory", group: "在庫" },
+  { href: "/stocktake", label: "棚卸", icon: "check", group: "在庫" },
+  { href: "/pos", label: "レジ", icon: "register", group: "店舗" },
+  { href: "/pos/sales", label: "レジ売上", icon: "chart", group: "店舗" },
   { href: "/accounting", label: "会計", icon: "book", group: "経理" },
   { href: "/hr", label: "従業員・給与", icon: "badge", group: "人事" },
   { href: "/me", label: "自分の勤怠", icon: "clock", group: "人事" },
@@ -31,16 +41,16 @@ export const ADMIN_NAV: Item[] = [
 ];
 export const EMP_NAV: Item[] = [{ href: "/me", label: "勤怠と給与", icon: "clock" }];
 
-export function Nav({ role }: { role: "ADMIN" | "EMPLOYEE" }) {
+export function Nav({ role, pos }: { role: "ADMIN" | "EMPLOYEE"; pos?: boolean }) {
   const path = usePathname();
-  const items = role === "ADMIN" ? ADMIN_NAV : EMP_NAV;
+  const items = role === "ADMIN" ? ADMIN_NAV : pos ? [...EMP_NAV, { href: "/pos", label: "レジ", icon: "register" }] : EMP_NAV;
   let g: string | undefined;
   return (
     <nav className="nav" aria-label="メニュー">
       {items.map((it) => {
         const head = it.group && it.group !== g ? <div className="nav-g" key={"g" + it.group}>{it.group}</div> : null;
         g = it.group;
-        const on = path === it.href || path.startsWith(it.href + "/");
+        const on = path === it.href || (path.startsWith(it.href + "/") && !items.some((x) => x.href !== it.href && x.href.startsWith(it.href) && path.startsWith(x.href)));
         return [
           head,
           <Link key={it.href} href={it.href} className={on ? "on" : ""} aria-current={on ? "page" : undefined}>

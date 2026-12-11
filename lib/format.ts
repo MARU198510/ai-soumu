@@ -1,4 +1,4 @@
-export const yen = (n: number) => "¥" + Math.round(n).toLocaleString("ja-JP");
+export const yen = (n: number) => (n < 0 ? "-¥" : "¥") + Math.abs(Math.round(n)).toLocaleString("ja-JP");
 const pad = (n: number) => String(n).padStart(2, "0");
 // 日付はすべて日本時間で扱う
 export function jstParts(d: Date) {
@@ -34,5 +34,6 @@ export function calcTotals(lines: { qty: number; unitPrice: number; taxRate: num
 }
 export const STATUS_LABEL: Record<string, string> = {
   RECEIVED: "受注", CONFIRMED: "確定", CANCELLED: "取消",
+  ORDERED: "発注済み", RECEIVED_ALL: "入荷済み",
   DRAFT: "下書き", ISSUED: "発行済み", PARTIAL: "一部入金", PAID: "入金済み", VOID: "無効", OVERDUE: "期限超過",
 };

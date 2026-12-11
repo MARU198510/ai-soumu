@@ -21,3 +21,15 @@ test("消費税は税率ごとに合計してから切り捨て", () => {
   assert.equal(t.subtotal, 1104);
   assert.equal(t.tax, 99 + 8);
 });
+
+import { movingAverage } from "./stock";
+import { posTotals, taxIncluded } from "./inventory-ops";
+test("移動平均単価", () => {
+  assert.equal(movingAverage(10, 100, 10, 200), 150);
+  assert.equal(movingAverage(0, 100, 5, 120), 120);
+});
+test("レジは税込価格から内税を逆算", () => {
+  assert.equal(taxIncluded(48000), 52800);
+  const t = posTotals([{ qty: 1, unitPrice: 52800 }, { qty: 2, unitPrice: 1100 }]);
+  assert.equal(t.total, 55000); assert.equal(t.tax, 5000); assert.equal(t.subtotal, 50000);
+});

@@ -1,0 +1,113 @@
+"use client";
+import { useEffect, useMemo, useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
+import Link from "next/link";
+import { checkout, type SaleResult } from "@/app/actions/pos";
+
+type P = { id: string; code: string; name: string; price: number; stock: Record<string, number> };
+type W = { id: string; name: string };
+const yen = (n: number) => "¥" + n.toLocaleString("ja-JP");
+
+export function Register({ products, warehouses }: { products: P[]; warehouses: W[] }) {
+  const router = useRouter();
+  const [wh, setWh] = useState(warehouses[0]?.id ?? "");
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem("soumu-pos-warehouse");
+      if (saved && warehouses.some((w) => w.id === saved)) setWh(saved);
+    } catch {}
+  }, [warehouses]);
+  const pickWh = (id: string) => { setWh(id); setCart({}); try { localStorage.setItem("soumu-pos-warehouse", id); } catch {} };
+  const [q, setQ] = useState("");
+  const [cart, setCart] = useState<Record<string, number>>({});
+  const [method, setMethod] = useState<"現金" | "カード" | "QR">("現金");
+  const [received, setReceived] = useState("");
+  const [result, setResult] = useState<SaleResult | null>(null);
+  const [pending, start] = useTransition();
+
+  const list = useMemo(() => products.filter((p) => !q || (p.name + p.code).toLowerCase().includes(q.toLowerCase())), [products, q]);
+  const lines = Object.entries(cart).filter(([, n]) => n > 0).map(([id, n]) => ({ p: products.find((x) => x.id === id)!, n }));
+  const total = lines.reduce((a, l) => a + l.p.price * l.n, 0);
+  const tax = Math.floor((total * 10) / 110);
+  const rec = method === "現金" ? Number(received || 0) : total;
+  const left = (id: string) => (products.find((x) => x.id === id)?.stock[wh] ?? 0) - (cart[id] ?? 0);
+  const add = (id: string, d: number) => setCart((c) => ({ ...c, [id]: Math.max(0, Math.min((c[id] ?? 0) + d, (products.find((x) => x.id === id)?.stock[wh] ?? 0))) }));
+  const reset = () => { setCart({}); setReceived(""); setMethod("現金"); setResult(null); };
+
+  function pay() {
+    start(async () => {
+      const r = await checkout({ warehouseId: wh, cart: lines.map((l) => ({ productId: l.p.id, qty: l.n })), method, received: rec });
+      setResult(r);
+      if (r.ok) router.refresh();
+    });
+  }
+
+  if (result?.ok)
+    return (
+      <div className="card done" style={{ maxWidth: 480, margin: "24px auto" }}>
+        <h1>お会計が終わりました</h1>
+        <p className="mut" style={{ margin: 0 }}>レシート番号 {result.number}</p>
+        <div className="total" style={{ justifyContent: "center", gap: 12 }}>合計 <b>{yen(result.total)}</b></div>
+        {result.change > 0 && <div className="total" style={{ justifyContent: "center", gap: 12 }}>おつり <b style={{ color: "var(--ok)" }}>{yen(result.change)}</b></div>}
+        <div className="actions" style={{ justifyContent: "center" }}>
+          <button className="btn pri" onClick={reset} autoFocus>次のお客さま</button>
+          <Link className="btn" href={`/pos/receipt/${result.id}`}>レシートを表示</Link>
+        </div>
+      </div>
+    );
+
+  return (
+    <div className="pos">
+      <section>
+        <div className="inline" style={{ marginBottom: 12 }}>
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="商品名・コードで探す" aria-label="商品を探す" />
+          {warehouses.length > 1 && (
+            <select value={wh} onChange={(e) => pickWh(e.target.value)} aria-label="店舗" style={{ flex: "0 1 200px" }}>
+              {warehouses.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
+            </select>
+          )}
+        </div>
+        <div className="tiles">
+          {list.map((p) => (
+            <button key={p.id} className="tile" onClick={() => add(p.id, 1)} disabled={left(p.id) <= 0}>
+              <span>{p.name}</span><b>{yen(p.price)}</b><small>{left(p.id) > 0 ? `残り ${left(p.id)}` : "在庫なし"}</small>
+            </button>
+          ))}
+        </div>
+        {!list.length && <p className="mut">見つかりませんでした。</p>}
+      </section>
+      <aside className="card cart" aria-label="お会計">
+        <h2 style={{ margin: 0 }}>お会計</h2>
+        {lines.length ? lines.map(({ p, n }) => (
+          <div key={p.id} className="cart-line">
+            <div><b>{p.name}</b><div className="small mut">{yen(p.price)} × {n}</div></div>
+            <div style={{ textAlign: "right" }}>
+              <div className="qty"><button onClick={() => add(p.id, -1)} aria-label={`${p.name}を1つ減らす`}>−</button><b style={{ minWidth: 24, textAlign: "center" }}>{n}</b><button onClick={() => add(p.id, 1)} aria-label={`${p.name}を1つ増やす`} disabled={left(p.id) <= 0}>＋</button></div>
+              <div><b>{yen(p.price * n)}</b></div>
+            </div>
+          </div>
+        )) : <p className="mut" style={{ margin: 0 }}>左の商品をタップしてください。</p>}
+        <div className="total">合計（税込）<b>{yen(total)}</b></div>
+        <div className="small mut" style={{ textAlign: "right", marginTop: -10 }}>うち消費税（10%）{yen(tax)}</div>
+        <div className="seg" role="group" aria-label="支払い方法">
+          {(["現金", "カード", "QR"] as const).map((m) => <button key={m} className={method === m ? "on" : ""} onClick={() => setMethod(m)} aria-pressed={method === m}>{m === "QR" ? "QR決済" : m}</button>)}
+        </div>
+        {method === "現金" && (
+          <>
+            <label className="f">お預かり<input value={received} onChange={(e) => setReceived(e.target.value.replace(/[^0-9]/g, ""))} inputMode="numeric" placeholder="0" /></label>
+            <div className="payk">
+              {[1000, 5000, 10000].map((v) => <button key={v} onClick={() => setReceived(String(Number(received || 0) + v))}>+{v.toLocaleString()}</button>)}
+              <button onClick={() => setReceived(String(total))}>ちょうど</button>
+            </div>
+            <div className="total">おつり<b style={{ fontSize: 26, color: rec >= total && total ? "var(--ok)" : "var(--mut)" }}>{rec >= total && total ? yen(rec - total) : "-"}</b></div>
+          </>
+        )}
+        {result && !result.ok && <div className="alert ng" role="alert" style={{ margin: 0 }}>{result.error}</div>}
+        <button className="btn pri" style={{ minHeight: 60, fontSize: 20 }} disabled={!lines.length || pending || (method === "現金" && rec < total)} onClick={pay}>
+          {pending ? "処理中…" : "会計する"}
+        </button>
+        {lines.length > 0 && <button className="btn" onClick={reset}>取り消してやり直す</button>}
+      </aside>
+    </div>
+  );
+}

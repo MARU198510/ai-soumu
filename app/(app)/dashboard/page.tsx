@@ -11,7 +11,13 @@ export default async function Dashboard() {
   const cid = s.cid, now = new Date();
   const months = lastMonths(6);
   const sales = await Promise.all(
-    months.map((m) => db.invoice.aggregate({ _sum: { subtotal: true }, where: { companyId: cid, status: { in: ["ISSUED", "PARTIAL", "PAID"] }, issueDate: { gte: m.from, lt: m.to } } }).then((r) => r._sum.subtotal ?? 0)),
+    months.map(async (m) => {
+      const [inv, pos] = await Promise.all([
+        db.invoice.aggregate({ _sum: { subtotal: true }, where: { companyId: cid, status: { in: ["ISSUED", "PARTIAL", "PAID"] }, issueDate: { gte: m.from, lt: m.to } } }),
+        db.posSale.aggregate({ _sum: { subtotal: true }, where: { companyId: cid, voided: false, soldAt: { gte: m.from, lt: m.to } } }),
+      ]);
+      return (inv._sum.subtotal ?? 0) + (pos._sum.subtotal ?? 0);
+    }),
   );
   const [open, pending, customers, products, logs] = await Promise.all([
     db.invoice.findMany({ where: { companyId: cid, status: { in: ["ISSUED", "PARTIAL"] } }, include: { customer: true }, orderBy: { dueDate: "asc" } }),
@@ -44,7 +50,7 @@ export default async function Dashboard() {
       </div>
       <div className="grid">
         <section className="card" style={{ gridColumn: "1 / -1" }}>
-          <h2>売上の推移（過去6か月・税抜）</h2>
+          <h2>売上の推移（過去6か月・税抜・請求書とレジの合計）</h2>
           <div className="chart" role="img" aria-label={months.map((m, i) => `${m.label} ${yen(sales[i])}`).join("、")}>
             {months.map((m, i) => (
               <div key={m.key} className={`bar ${i === 5 ? "cur" : ""}`}>
@@ -63,7 +69,7 @@ export default async function Dashboard() {
               {pending.map((o) => <li key={o.id}><span>受注 {o.number}（{o.customer.name}）を確定する</span><Link href="/orders">開く</Link></li>)}
               {drafts > 0 && <li><span>請求書の下書き {drafts}件を発行する</span><Link href="/invoices?f=DRAFT">開く</Link></li>}
               {overdue.map((i) => <li key={i.id}><span>{i.customer.name} の入金が期限切れ（{yen(i.total - i.paid)}）</span><Link href={`/invoices/${i.id}`}>開く</Link></li>)}
-              {low.map((p) => <li key={p.id}><span>{p.name} の在庫が残り {p.stock}個</span><Link href="/inventory">開く</Link></li>)}
+              {low.map((p) => <li key={p.id}><span>{p.name} の在庫が残り {p.stock}個</span><Link href="/purchasing">発注</Link></li>)}
             </ul>
           )}
         </section>

@@ -22,7 +22,7 @@ export default async function Me({ searchParams }: { searchParams: SP }) {
   const rows: [string, number][] = last ? [["基本給", last.base], ["通勤手当", last.commute], ["残業手当", last.overtimePay], ["健康保険", -last.healthIns], ["厚生年金", -last.pension], ["雇用保険", -last.employmentIns], ["所得税", -last.incomeTax], ["住民税", -last.residentTax]] : [];
   return (
     <>
-      <Top title={`${e.name}さん`} lead="自分の勤怠と給与だけが表示されます。" />
+      <Top title={`${e.name}さん`} lead="自分の勤怠と給与だけが表示されます。">{u?.canUsePos && <a className="btn pri" href="/pos">レジを開く</a>}</Top>
       <Msg ok={one(sp.ok)} error={one(sp.error)} />
       <div className="grid">
         <section className="card" style={{ textAlign: "center" }}>

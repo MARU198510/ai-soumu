@@ -1,6 +1,6 @@
 import "server-only";
 import { redirect } from "next/navigation";
-import { OpError } from "./ops";
+import { OpError } from "./errors";
 
 /** 処理結果をクエリで画面に返す（PRG パターン） */
 export function back(path: string, msg: { ok?: string; error?: string }): never {

@@ -3,7 +3,9 @@ import { ACC, postJournal } from "./accounts";
 import { addDays, calcTotals, ym } from "./format";
 import { calcPay, overtimeMinutes } from "./payroll";
 
-export class OpError extends Error {}
+import { OpError } from "./errors";
+import { adjustStock, defaultWarehouse, movingAverage } from "./stock";
+export { OpError };
 
 async function nextNumber(tx: Tx, companyId: string, kind: "order" | "invoice") {
   const c = await tx.company.update({
@@ -42,13 +44,12 @@ export async function confirmOrder(companyId: string, orderId: string, now = new
     if (!o) throw new OpError("受注が見つかりません");
     if (o.status !== "RECEIVED") throw new OpError("この受注はすでに処理済みです");
     const costs = new Map<string, number>();
+    const wh = await defaultWarehouse(tx, companyId);
     for (const l of o.lines) {
       if (!l.productId) continue;
       const p = await tx.product.findUnique({ where: { id: l.productId } });
       if (!p) continue;
-      if (p.stock < l.qty) throw new OpError(`「${p.name}」の在庫が足りません（在庫 ${p.stock} / 必要 ${l.qty}）`);
-      await tx.product.update({ where: { id: p.id }, data: { stock: { decrement: l.qty } } });
-      await tx.stockMovement.create({ data: { productId: p.id, kind: "出庫", qty: -l.qty, memo: `受注 ${o.number}` } });
+      await adjustStock(tx, { productId: p.id, warehouseId: wh.id, delta: -l.qty, kind: "出庫", memo: `受注 ${o.number}` });
       costs.set(p.id, p.unitCost);
     }
     await tx.order.update({ where: { id: o.id }, data: { status: "CONFIRMED" } });
@@ -108,14 +109,15 @@ export async function recordPayment(companyId: string, invoiceId: string, amount
   });
 }
 
-/** 仕入受領 → 在庫加算・商品/仮払消費税/買掛金 */
-export async function receiveStock(companyId: string, productId: string, qty: number, date = new Date()) {
+/** 仕入受領（発注書なしの簡易入庫）→ 在庫加算・移動平均単価・商品/仮払消費税/買掛金 */
+export async function receiveStock(companyId: string, productId: string, qty: number, date = new Date(), warehouseId?: string) {
   return db.$transaction(async (tx) => {
     const p = await tx.product.findFirst({ where: { id: productId, companyId } });
     if (!p) throw new OpError("商品が見つかりません");
     if (!(qty > 0)) throw new OpError("数量は1以上にしてください");
-    await tx.product.update({ where: { id: p.id }, data: { stock: { increment: qty } } });
-    await tx.stockMovement.create({ data: { productId: p.id, kind: "入庫", qty, memo: "仕入受領" } });
+    const wh = warehouseId ? await tx.warehouse.findFirst({ where: { id: warehouseId, companyId } }) : await defaultWarehouse(tx, companyId);
+    if (!wh) throw new OpError("倉庫が見つかりません");
+    await adjustStock(tx, { productId: p.id, warehouseId: wh.id, delta: qty, kind: "入庫", memo: "仕入受領" });
     const amt = p.unitCost * qty, tax = Math.floor(amt * 0.1);
     await postJournal(tx, companyId, {
       date, memo: `${p.name} 仕入 ${qty}個`, source: "入庫", sourceRef: p.id,

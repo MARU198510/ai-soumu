@@ -2,6 +2,7 @@ import { requireAdmin } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { hm, ymd } from "@/lib/format";
 import { issueAccount, toggleUser } from "@/app/actions/hr";
+import { togglePos } from "@/app/actions/pos";
 import { Badge, Msg, one, Top, type SP } from "@/components/ui";
 
 export const metadata = { title: "アカウント" };
@@ -19,12 +20,13 @@ export default async function Users({ searchParams }: { searchParams: SP }) {
       <Msg ok={one(sp.ok)} error={one(sp.error)} />
       <div className="tbl">
         <table>
-          <thead><tr><th>名前</th><th>メールアドレス</th><th>権限</th><th>状態</th><th>最終ログイン</th><th></th></tr></thead>
+          <thead><tr><th>名前</th><th>メールアドレス</th><th>権限</th><th>レジ</th><th>状態</th><th>最終ログイン</th><th></th></tr></thead>
           <tbody>
             {users.map((u) => (
               <tr key={u.id}>
                 <td><b>{u.name}</b></td><td>{u.email}</td>
                 <td>{u.role === "ADMIN" ? <Badge tone="pri">会社アカウント</Badge> : <Badge>従業員</Badge>}</td>
+                <td>{u.role === "ADMIN" ? <span className="mut small">利用可</span> : <form action={togglePos.bind(null, u.id)}><button className={`btn sm ${u.canUsePos ? "" : ""}`}>{u.canUsePos ? "許可を外す" : "レジを許可"}</button></form>}{u.role !== "ADMIN" && u.canUsePos && <div className="small" style={{ color: "var(--ok)" }}>利用中</div>}</td>
                 <td>{!u.active ? <Badge tone="ng">停止中</Badge> : u.mustChangePassword ? <Badge tone="warn">初回ログイン待ち</Badge> : <Badge tone="ok">利用中</Badge>}</td>
                 <td className="nw">{u.lastLoginAt ? `${ymd(u.lastLoginAt)} ${hm(u.lastLoginAt)}` : "-"}</td>
                 <td>{u.id !== s.uid && <form action={toggleUser.bind(null, u.id)}><button className={`btn sm ${u.active ? "danger" : ""}`}>{u.active ? "停止" : "再開"}</button></form>}</td>

@@ -1,7 +1,9 @@
+import Link from "next/link";
 import { requireAdmin } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { ymd, yen } from "@/lib/format";
-import { addProduct, receive } from "@/app/actions/stock";
+import { addProduct } from "@/app/actions/stock";
+import { addWarehouse, transfer } from "@/app/actions/purchasing";
 import { Badge, Msg, one, Top, type SP } from "@/components/ui";
 
 export const metadata = { title: "在庫" };
@@ -9,33 +11,68 @@ export const metadata = { title: "在庫" };
 export default async function Inventory({ searchParams }: { searchParams: SP }) {
   const s = await requireAdmin();
   const sp = await searchParams;
-  const products = await db.product.findMany({ where: { companyId: s.cid }, orderBy: { code: "asc" }, include: { movements: { orderBy: { createdAt: "desc" }, take: 1 } } });
+  const [products, whs, moves, openPo] = await Promise.all([
+    db.product.findMany({ where: { companyId: s.cid }, orderBy: { code: "asc" }, include: { levels: true, supplier: true } }),
+    db.warehouse.findMany({ where: { companyId: s.cid }, orderBy: [{ isDefault: "desc" }, { createdAt: "asc" }] }),
+    db.stockMovement.findMany({ where: { product: { companyId: s.cid } }, orderBy: { createdAt: "desc" }, take: 12, include: { product: true, warehouse: true } }),
+    db.purchaseLine.findMany({ where: { po: { companyId: s.cid, status: { in: ["DRAFT", "ORDERED", "PARTIAL"] } } }, select: { productId: true, qty: true, receivedQty: true } }),
+  ]);
+  const onOrder = new Map<string, number>();
+  for (const l of openPo) onOrder.set(l.productId, (onOrder.get(l.productId) ?? 0) + l.qty - l.receivedQty);
   const value = products.reduce((a, p) => a + p.stock * p.unitCost, 0);
+  const low = products.filter((p) => p.stock <= p.reorderAt).length;
   return (
     <>
-      <Top title="在庫" lead={`在庫金額（原価）：${yen(value)}。在庫が「発注の目安」以下になると赤で知らせます。`} />
+      <Top title="在庫" lead={`在庫金額（原価・移動平均）${yen(value)}。発注の目安を下回った商品が ${low} 品目あります。`}>
+        <Link className="btn pri" href="/purchasing">発注へ</Link>
+        <Link className="btn" href="/stocktake">棚卸</Link>
+      </Top>
       <Msg ok={one(sp.ok)} error={one(sp.error)} />
       <div className="tbl">
         <table>
-          <thead><tr><th>コード</th><th>商品名</th><th className="r">販売単価</th><th className="r">原価</th><th className="r">在庫</th><th className="r">発注の目安</th><th>状態</th><th>入庫する</th></tr></thead>
+          <thead><tr><th>コード</th><th>商品名</th><th className="r">販売単価（税抜）</th><th className="r">原価</th>{whs.map((w) => <th key={w.id} className="r">{w.name}</th>)}<th className="r">合計</th><th className="r">発注中</th><th className="r">目安</th><th>状態</th></tr></thead>
           <tbody>
-            {products.map((p) => (
-              <tr key={p.id}>
-                <td className="nw">{p.code}</td><td><b>{p.name}</b>{p.movements[0] && <div className="small mut">最終：{p.movements[0].kind} {Math.abs(p.movements[0].qty)}個（{ymd(p.movements[0].createdAt)}）</div>}</td>
-                <td className="r">{yen(p.unitPrice)}</td><td className="r">{yen(p.unitCost)}</td>
-                <td className="r"><b>{p.stock}</b></td><td className="r">{p.reorderAt}</td>
-                <td>{p.stock <= p.reorderAt ? <Badge tone="ng">要発注</Badge> : <Badge tone="ok">十分</Badge>}</td>
-                <td>
-                  <form action={receive.bind(null, p.id)} style={{ display: "flex", gap: 6 }}>
-                    <input name="qty" type="number" min={1} defaultValue={Math.max(p.reorderAt * 2 - p.stock, 1)} aria-label={`${p.name}の入庫数`} style={{ width: 90, minHeight: 36 }} />
-                    <button className="btn sm">入庫</button>
-                  </form>
-                </td>
-              </tr>
-            ))}
+            {products.map((p) => {
+              const oo = onOrder.get(p.id) ?? 0;
+              return (
+                <tr key={p.id}>
+                  <td className="nw">{p.code}</td><td><b>{p.name}</b><div className="small mut">{p.supplier ? `仕入先：${p.supplier.name}` : "仕入先 未設定"}</div></td>
+                  <td className="r">{yen(p.unitPrice)}</td><td className="r">{yen(p.unitCost)}</td>
+                  {whs.map((w) => <td key={w.id} className="r">{p.levels.find((l) => l.warehouseId === w.id)?.qty ?? 0}</td>)}
+                  <td className="r"><b>{p.stock}</b></td><td className="r">{oo || "-"}</td><td className="r">{p.reorderAt}</td>
+                  <td>{p.stock > p.reorderAt ? <Badge tone="ok">十分</Badge> : oo ? <Badge tone="warn">入荷待ち</Badge> : <Badge tone="ng">要発注</Badge>}</td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
         {!products.length && <div className="empty">まだ商品がありません。</div>}
+      </div>
+      <div className="grid" style={{ marginTop: 16 }}>
+        <section className="card">
+          <h2>倉庫・店舗のあいだで移動</h2>
+          {whs.length < 2 ? <p className="mut">倉庫・店舗が2つ以上あると使えます。下で追加できます。</p> : (
+            <form action={transfer} className="form">
+              <label className="f">商品<select name="productId">{products.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
+              <div className="cols">
+                <label className="f">移動元<select name="from">{whs.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}</select></label>
+                <label className="f">移動先<select name="to" defaultValue={whs[1]?.id}>{whs.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}</select></label>
+                <label className="f">数量<input name="qty" type="number" min={1} defaultValue={1} required /></label>
+              </div>
+              <div><button className="btn pri">移動する</button></div>
+            </form>
+          )}
+          <h2 style={{ marginTop: 20 }}>倉庫・店舗を追加</h2>
+          <form action={addWarehouse} className="inline">
+            <input name="name" placeholder="例：渋谷店" aria-label="倉庫・店舗の名前" required />
+            <button className="btn">追加</button>
+          </form>
+        </section>
+        <section className="card">
+          <h2>最近の入出庫</h2>
+          <ul className="list">{moves.map((m) => <li key={m.id}><span><Badge tone={m.qty > 0 ? "ok" : ""}>{m.kind}</Badge> {m.product.name}<span className="small mut">　{m.warehouse?.name}{m.memo ? `・${m.memo}` : ""}</span></span><span className="nw"><b>{m.qty > 0 ? "+" : ""}{m.qty}</b> <span className="small mut">{ymd(m.createdAt).slice(5)}</span></span></li>)}</ul>
+          {!moves.length && <p className="mut">まだありません。</p>}
+        </section>
       </div>
       <details className="card" style={{ marginTop: 16 }} open={!products.length}>
         <summary style={{ cursor: "pointer", fontWeight: 700 }}>商品を追加</summary>

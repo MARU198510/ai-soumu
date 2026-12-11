@@ -50,3 +50,12 @@ export function passwordProblem(p: string): string | null {
 export async function audit(s: Pick<Session, "cid" | "name">, action: string, target?: string) {
   await db.auditLog.create({ data: { companyId: s.cid, userName: s.name, action, target } });
 }
+
+/** レジは会社アカウントか、レジ利用を許可された従業員が使える */
+export async function requirePos(): Promise<Session> {
+  const s = await requireUser();
+  if (s.role === "ADMIN") return s;
+  const u = await db.user.findUnique({ where: { id: s.uid }, select: { canUsePos: true, active: true } });
+  if (!u?.active || !u.canUsePos) redirect("/me");
+  return s;
+}
