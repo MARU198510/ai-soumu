@@ -86,7 +86,28 @@ APIキーは https://platform.claude.com で作成できます。利用料は An
 - 選んだ商品の発注点をまとめて提案の値に変えたり、提案の数で仕入先ごとの発注書（下書き）を作れます
 - AIアシスタントにも「今発注したほうがいい商品は？」と聞けます
 
-## 動かし方
+## このPCで使う（Windows）
+
+はじめの1回だけ、次の1〜4を行います。2回目からは `start-windows.bat` をダブルクリックするだけです。
+
+1. **必要なソフトを入れる**（どちらも無料・インストーラーの「次へ」で進めてOK）
+   - **Node.js**：https://nodejs.org/ja/download から「LTS」版
+   - **PostgreSQL 16**：https://www.postgresql.org/download/windows/ →「Download the installer」。途中で決める **postgres のパスワードは控えておく**（手順3で使います）。ポートは 5432 のまま。最後の「Stack Builder」は不要なのでチェックを外す。
+2. **AI総務のファイルを置く**：GitHub の ai-soumu のページで「Code」→「Download ZIP」。ZIPを右クリック →「すべて展開」し、できたフォルダを「ドキュメント」などに置く。
+   - 更新を受け取りやすくしたい場合は、ZIPの代わりに **GitHub Desktop**（https://desktop.github.com）で「Clone」しておくと、あとは「Fetch origin → Pull」で最新になります。
+3. **データベースの準備**：フォルダの中の `setup-db-windows.bat` をダブルクリック。postgres のパスワードを聞かれたら入力（文字は表示されません）。AI総務用のユーザーがランダムなパスワードで作られ、設定ファイル `.env` に保存されます。
+4. **起動**：`start-windows.bat` をダブルクリック。初回は部品のインストールと組み立てで数分かかり、終わるとブラウザで http://localhost:3000 が開きます。
+   - 最初に「会社アカウントを作る」から自社を登録します。
+   - まず触ってみたいときは、代わりに `demo-windows.bat` を使うとサンプル会社（`demo@example.com` / `demo-pass-2026`）が入ります。
+
+使い終わったら黒い画面（コマンドプロンプト）を閉じると止まります。プログラムを更新したときは、次の起動時に自動で組み立て直します。
+
+- **AI機能を使うとき**：`.env` をメモ帳で開き、`ANTHROPIC_API_KEY=` の後ろにAPIキーを貼って保存し、起動し直します。
+- **困ったとき**：黒い画面に「✖」で始まる日本語のメッセージが出ます。PostgreSQL に接続できないときは、スタートメニューで「サービス」を開き「postgresql-x64-16」が「実行中」か確認してください。
+- **データのバックアップ**：スタートメニューの「pgAdmin 4」で soumu データベースを右クリック →「Backup...」。
+- Mac・Linux でも `npm run local` で同じように起動できます（`-- --create-db`、`-- --demo` も使えます）。
+
+## 動かし方（開発者向け）
 
 ```bash
 cp .env.example .env        # DATABASE_URL と AUTH_SECRET を設定
@@ -121,5 +142,4 @@ Next.js 15（App Router・Server Actions）/ TypeScript / PostgreSQL / Prisma 6 
 
 ## 今後の予定
 
-- 本番環境への公開（ホスティング先の決定）
-- AIによる売上・資金繰りの予測
+- 本番環境への公開（ホスティング先の決定。今は各PCで使う方針）
