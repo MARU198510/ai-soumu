@@ -79,6 +79,13 @@ if (!existsSync(lock) || statSync("package-lock.json").mtimeMs > statSync(lock).
   if (!run("npm", ["install", "--no-audit", "--no-fund"]).ok) fail("部品のインストールに失敗しました。インターネットにつながっているか確認して、もう一度起動してください。");
 }
 
+// 3b. データベースの部品（Prisma Client）を作り直す（プログラムの更新で表が増えたとき）
+const gen = "node_modules/.prisma/client/index.js";
+if (!existsSync(gen) || statSync("prisma/schema.prisma").mtimeMs > statSync(gen).mtimeMs) {
+  say("データベースの部品を更新します");
+  if (!run("npx", ["prisma", "generate"], { quiet: true }).ok) fail("データベースの部品を作れませんでした。もう一度起動してください。");
+}
+
 // 4. データベースの表を最新にする
 say("データベースを確認しています");
 const mig = run("npx", ["prisma", "migrate", "deploy"], { quiet: true });
