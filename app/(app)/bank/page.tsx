@@ -16,6 +16,7 @@ const TABS = [["", "未処理"], ["done", "処理済み"], ["all", "すべて"]]
 
 function Hidden({ s }: { s: Suggestion }) {
   if (s.kind === "invoice") return (<><input type="hidden" name="how" value="invoice" /><input type="hidden" name="invoiceId" value={s.invoiceId} /><input type="hidden" name="fee" value={s.fee} /><input type="hidden" name="rememberPayer" value="1" /></>);
+  if (s.kind === "card") return (<><input type="hidden" name="how" value="card" /><input type="hidden" name="cardId" value={s.cardId} /><input type="hidden" name="payDate" value={s.payDate ? s.payDate.toISOString() : ""} /></>);
   if (s.kind === "journal") return (<><input type="hidden" name="how" value="journal" /><input type="hidden" name="journalId" value={s.journalId} /></>);
   if (s.kind === "account") return (<><input type="hidden" name="how" value="account" /><input type="hidden" name="code" value={s.accountCode} /><input type="hidden" name="tax" value={s.taxIncluded ? "1" : ""} /><input type="hidden" name="remember" value="1" /></>);
   return <input type="hidden" name="how" value="ignore" />;
@@ -29,12 +30,13 @@ export default async function BankPage({ searchParams }: { searchParams: SP }) {
   const ret = `/bank${tab || accFilter ? `?${new URLSearchParams({ ...(tab ? { t: tab } : {}), ...(accFilter ? { a: accFilter } : {}) })}` : ""}`;
   const cfg = gmoConfig();
   const where = { companyId: s.cid, ...(accFilter ? { accountId: accFilter } : {}), ...(tab === "done" ? { status: { not: "NEW" as const } } : tab === "all" ? {} : { status: "NEW" as const }) };
-  const [accounts, txns, counts, accts, api] = await Promise.all([
+  const [accounts, txns, counts, accts, api, cards] = await Promise.all([
     db.bankAccount.findMany({ where: { companyId: s.cid, archived: false }, orderBy: { createdAt: "asc" } }),
     db.bankTxn.findMany({ where, include: { account: { select: { name: true } } }, orderBy: [{ date: tab ? "desc" : "asc" }, { importedAt: "asc" }], take: 200 }),
     db.bankTxn.groupBy({ by: ["accountId"], where: { companyId: s.cid, status: "NEW" }, _count: true }),
     db.account.findMany({ where: { companyId: s.cid }, orderBy: { code: "asc" } }),
     db.bankApiLink.findUnique({ where: { companyId: s.cid } }),
+    db.cardAccount.findMany({ where: { companyId: s.cid, archived: false }, orderBy: { createdAt: "asc" }, select: { id: true, name: true } }),
   ]);
   const pending = new Map(counts.map((c) => [c.accountId, c._count]));
   const totalPending = counts.reduce((a, c) => a + c._count, 0);
@@ -47,12 +49,14 @@ export default async function BankPage({ searchParams }: { searchParams: SP }) {
   const label = (x: Suggestion) =>
     x.kind === "invoice" ? `${x.number}（${x.customerName}）に入金消込${x.fee ? `・手数料${x.fee.toLocaleString()}円` : ""}` :
     x.kind === "journal" ? `記帳済みの「${x.memo}」とひも付け` :
+    x.kind === "card" ? `${x.cardName} のカード代金の引落し（未払金を支払）${x.payDate ? `・${ymd(x.payDate)}引落分 ${x.count}件 ${yen(x.total)}` : ""}` :
     x.kind === "account" ? `${accName.get(x.accountCode) ?? x.accountCode} で仕訳${x.taxIncluded ? "（税込10%）" : ""}` : "仕訳しない";
 
   return (
     <>
       <Top title="銀行明細" lead="銀行の入出金明細を取り込み、請求書の入金消込と仕訳をまとめて行います。残高は「売上・資金繰り予測」にも使われます。">
         {cfg && <form action={bankSync}><button className="btn">銀行から取り込む</button></form>}
+        <Link className="btn" href="/cards">カード明細</Link>
         <Link className="btn" href="/bank/settings">口座と接続の設定</Link>
         {sure > 0 && <form action={bankApplySure}><button className="btn pri">確実な {sure} 件をまとめて処理</button></form>}
       </Top>
@@ -155,6 +159,18 @@ export default async function BankPage({ searchParams }: { searchParams: SP }) {
                           <label className="f">差し引かれた振込手数料<input name="fee" inputMode="numeric" placeholder="0" /></label>
                           <label className="check small"><input type="checkbox" name="rememberPayer" defaultChecked />この振込名義を顧客に覚える</label>
                           <button className="btn sm">消込む</button>
+                        </form>
+                      )}
+                      {!isIn && cards.length > 0 && (
+                        <form action={bankApply} className="btx-f">
+                          <input type="hidden" name="id" value={t.id} /><input type="hidden" name="ret" value={ret} /><input type="hidden" name="how" value="card" /><input type="hidden" name="payDate" value="upto" />
+                          <label className="f">クレジットカードの引落し<small>未払金／現金預金で仕訳し、このころまでのカード明細を引落し済みにします</small>
+                            <select name="cardId" required defaultValue="">
+                              <option value="" disabled>カードを選ぶ</option>
+                              {cards.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                            </select>
+                          </label>
+                          <button className="btn sm">引落しにする</button>
                         </form>
                       )}
                       <form action={bankApply} className="btx-f">

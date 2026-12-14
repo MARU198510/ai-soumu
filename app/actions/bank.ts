@@ -4,7 +4,7 @@ import { audit, requireAdmin } from "@/lib/auth";
 import { back, int, str } from "@/lib/action";
 import { OpError } from "@/lib/errors";
 import { ParseError, parseStatement, type Mapping } from "@/lib/bank/parse";
-import { applyAccount, applyInvoice, applyJournal, applySure, fillAccountInfo, ignoreTxn, importTxns, undoTxn } from "@/lib/bank/ops";
+import { applyAccount, applyCardPayment, applyInvoice, applyJournal, applySure, fillAccountInfo, ignoreTxn, importTxns, undoTxn } from "@/lib/bank/ops";
 import { syncGmo } from "@/lib/bank/gmo";
 
 const P = "/bank";
@@ -51,6 +51,10 @@ export async function bankApply(f: FormData) {
     } else if (how === "account") {
       await applyAccount(s.cid, id, str(f, "code"), { taxIncluded: f.get("tax") === "on" || f.get("tax") === "1", memo: str(f, "memo"), remember: f.get("remember") === "on" || f.get("remember") === "1" });
       await audit(s, "銀行明細から仕訳", str(f, "code"));
+    } else if (how === "card") {
+      const pd = str(f, "payDate");
+      await applyCardPayment(s.cid, id, str(f, "cardId"), pd === "upto" ? "upto" : pd ? new Date(pd) : null);
+      await audit(s, "カード代金の引落しを仕訳", str(f, "cardId"));
     } else if (how === "journal") {
       await applyJournal(s.cid, id, str(f, "journalId"));
     } else if (how === "ignore") {

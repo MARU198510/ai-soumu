@@ -4,6 +4,8 @@ import { ACC, postJournal } from "../accounts";
 import { OpError } from "../errors";
 import { keywordOf, norm, splitTax, suggest, type CashJournal, type OpenInvoice, type Rule, type Suggestion } from "./match";
 import type { ParsedFile, ParsedTxn } from "./parse";
+import { matchCardPayment } from "../card/match";
+import { openBills } from "../card/ops";
 
 export const SRC = "銀行明細";
 
@@ -63,12 +65,18 @@ export async function loadContext(cid: string) {
 
 /** 未処理の明細ごとの提案。同じ請求書・仕訳を2つの明細に「確実」とは出さない */
 export async function suggestionsFor(cid: string, txns: { id: string; date: Date; amount: number; description: string }[]) {
-  const ctx = await loadContext(cid);
+  const [ctx, bills] = await Promise.all([loadContext(cid), openBills(cid)]);
+  const usedBills = new Set<string>();
+  const billKey = (b: { cardId: string; payDate: Date | null }) => `${b.cardId}|${b.payDate?.getTime() ?? ""}`;
   const usedInvoiceIds = new Set<string>(), usedJournalIds = new Set<string>();
   const out = new Map<string, Suggestion[]>();
   for (const t of [...txns].sort((a, b) => a.date.getTime() - b.date.getTime())) {
-    const s = suggest(t, { ...ctx, usedInvoiceIds, usedJournalIds });
+    let s = suggest(t, { ...ctx, usedInvoiceIds, usedJournalIds });
+    // クレジットカードの引落し（取り込んだカード明細の請求額と照合）
+    const cards = matchCardPayment(t, bills.filter((b) => !usedBills.has(billKey(b)))).map<Suggestion>((m) => ({ kind: "card", ...m }));
+    if (cards.length) s = [...cards, ...s.filter((x) => !(x.kind === "account" && x.accountCode === ACC.accrued && !x.ruleId))].sort((a, b) => Number(b.sure) - Number(a.sure));
     const top = s[0];
+    if (top?.sure && top.kind === "card") usedBills.add(billKey(top));
     if (top?.sure && top.kind === "invoice") usedInvoiceIds.add(top.invoiceId);
     if (top?.sure && top.kind === "journal") usedJournalIds.add(top.journalId);
     out.set(t.id, s);
@@ -187,7 +195,29 @@ export async function undoTxn(cid: string, txnId: string) {
     } else if (t.status === "POSTED" && t.journalId) {
       await tx.journalEntry.deleteMany({ where: { id: t.journalId, companyId: cid, source: SRC } });
     }
+    await tx.cardTxn.updateMany({ where: { companyId: cid, settledBy: t.id }, data: { settledBy: null } });
     await tx.bankTxn.update({ where: { id: t.id }, data: { status: "NEW", invoiceId: null, journalId: null, note: null } });
+  });
+}
+
+/** カード代金の引落し：未払金／現金預金。照合したカード明細を「引落し済み」にする */
+export async function applyCardPayment(cid: string, txnId: string, cardId: string, payDate: Date | null | "upto") {
+  return db.$transaction(async (tx) => {
+    const t = await openTxn(tx, cid, txnId);
+    if (t.amount >= 0) throw new OpError("入金はカードの引落しにできません");
+    const card = await tx.cardAccount.findFirst({ where: { id: cardId, companyId: cid } });
+    if (!card) throw new OpError("カードが見つかりません");
+    // "upto"：手で選んだとき。引落日がこの明細の10日後までの、まだ引落しを確認していない明細をまとめる
+    const where = payDate === "upto"
+      ? { companyId: cid, cardId, settledBy: null, OR: [{ payDate: null }, { payDate: { lte: new Date(t.date.getTime() + 10 * 86400_000) } }] }
+      : { companyId: cid, cardId, settledBy: null, payDate };
+    const sum = await tx.cardTxn.aggregate({ where, _sum: { payAmount: true }, _count: true });
+    const amt = -t.amount;
+    const j = await postJournal(tx, cid, { date: t.date, memo: `${card.name} カード代金の引落し（${t.account.name}）`, source: SRC, sourceRef: t.id, lines: [{ code: ACC.accrued, debit: amt }, { code: ACC.cash, credit: amt }] });
+    await tx.cardTxn.updateMany({ where, data: { settledBy: t.id } });
+    const total = sum._sum.payAmount ?? 0;
+    const diff = amt - total;
+    await tx.bankTxn.update({ where: { id: t.id }, data: { status: "POSTED", journalId: j?.id ?? null, note: `${card.name} の引落し（カード明細 ${sum._count} 件${diff ? `・明細の合計との差 ${diff.toLocaleString()}円` : "・金額一致"}）で仕訳` } });
   });
 }
 
@@ -203,6 +233,7 @@ export async function applySure(cid: string) {
     try {
       if (s.kind === "invoice") await applyInvoice(cid, t.id, s.invoiceId, { fee: s.fee });
       else if (s.kind === "journal") await applyJournal(cid, t.id, s.journalId);
+      else if (s.kind === "card") await applyCardPayment(cid, t.id, s.cardId, s.payDate);
       else if (s.kind === "account") await applyAccount(cid, t.id, s.accountCode, { taxIncluded: s.taxIncluded, remember: !!s.ruleId });
       else continue;
       n++;

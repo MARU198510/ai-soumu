@@ -10,6 +10,7 @@ export type Suggestion =
   | { kind: "invoice"; invoiceId: string; number: string; customerId: string; customerName: string; amount: number; fee: number; sure: boolean; reason: string }
   | { kind: "journal"; journalId: string; memo: string; sure: boolean; reason: string }
   | { kind: "account"; accountCode: string; taxIncluded: boolean; ruleId?: string; sure: boolean; reason: string }
+  | { kind: "card"; cardId: string; cardName: string; payDate: Date | null; total: number; count: number; sure: boolean; reason: string }
   | { kind: "ignore"; sure: boolean; reason: string };
 
 const SMALL: Record<string, string> = { ァ: "ア", ィ: "イ", ゥ: "ウ", ェ: "エ", ォ: "オ", ッ: "ツ", ャ: "ヤ", ュ: "ユ", ョ: "ヨ", ヮ: "ワ", ヵ: "カ", ヶ: "ケ" };

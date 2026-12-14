@@ -80,6 +80,8 @@ model Company {
   bankTxns       BankTxn[]
   bankRules      BankRule[]
   bankApi        BankApiLink?
+  cards          CardAccount[]
+  cardTxns       CardTxn[]
 }
 
 model User {
@@ -714,4 +716,51 @@ model BankApiLink {
   lastSyncAt   DateTime?
   lastError    String?
   createdAt    DateTime  @default(now())
+}
+
+// ── クレジットカード明細 ──
+enum CardTxnStatus {
+  NEW // 未処理
+  POSTED // 経費などの仕訳を作成済み
+  IGNORED // 仕訳しない（個人利用・分割払いの2回目以降など）
+}
+
+model CardAccount {
+  id          String    @id @default(cuid())
+  companyId   String
+  company     Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  name        String // 表示名（例：三井住友カード 法人）
+  issuer      String    @default("other") // smbc | jcb | rakuten | amex | saison | aeon | ... | other
+  last4       String? // カード番号の下4桁
+  payDay      Int? // 引落日（1〜31。31は月末）
+  bankKeyword String? // 銀行明細の摘要に出る言葉（カンマ区切り）
+  archived    Boolean   @default(false)
+  createdAt   DateTime  @default(now())
+  txns        CardTxn[]
+}
+
+model CardTxn {
+  id          String        @id @default(cuid())
+  companyId   String
+  company     Company       @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  cardId      String
+  card        CardAccount   @relation(fields: [cardId], references: [id], onDelete: Cascade)
+  date        DateTime // 利用日
+  amount      Int // 利用金額（返品・取消はマイナス）
+  payAmount   Int // この請求で支払う金額（分割払いでは利用金額と違う）
+  payDate     DateTime? // 引落日
+  merchant    String // 利用店名
+  userName    String? // 利用者
+  overseas    Boolean       @default(false)
+  baseKey     String // 利用日・金額・店名（分割払いの2回目以降の判定）
+  dedupeKey   String
+  status      CardTxnStatus @default(NEW)
+  journalId   String?
+  note        String?
+  settledBy   String? // 引落しを確認した銀行明細
+  importedAt  DateTime      @default(now())
+
+  @@unique([cardId, dedupeKey])
+  @@index([companyId, status, date])
+  @@index([cardId, payDate])
 }

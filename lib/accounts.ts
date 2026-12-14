@@ -24,6 +24,10 @@ export const DEFAULT_ACCOUNTS: { code: string; name: string; type: AccountType }
   { code: "641", name: "通信費", type: "EXPENSE" },
   { code: "651", name: "消耗品費", type: "EXPENSE" },
   { code: "661", name: "支払手数料", type: "EXPENSE" },
+  { code: "671", name: "旅費交通費", type: "EXPENSE" },
+  { code: "681", name: "接待交際費", type: "EXPENSE" },
+  { code: "682", name: "会議費", type: "EXPENSE" },
+  { code: "691", name: "新聞図書費", type: "EXPENSE" },
   { code: "699", name: "雑費", type: "EXPENSE" },
 ];
 
@@ -32,6 +36,11 @@ export const ACC = {
   withheld: "231", taxReceived: "241", capital: "311", sales: "411", cogs: "511", salary: "611",
   shrinkage: "515", otherIncome: "421", fee: "661",
 } as const;
+
+/** あとから増えた標準の勘定科目を、既存の会社にも追加する（同じコードがあれば何もしない） */
+export async function ensureDefaultAccounts(tx: Tx, companyId: string) {
+  await tx.account.createMany({ data: DEFAULT_ACCOUNTS.map((a) => ({ ...a, companyId })), skipDuplicates: true });
+}
 
 export type PostLine = { code: string; debit?: number; credit?: number };
 
