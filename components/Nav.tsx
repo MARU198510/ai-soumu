@@ -21,6 +21,7 @@ const I: Record<string, string> = {
   trend: "M3 17l6-6 4 4 8-8M15 7h6v6",
   chart: "M4 20V10M10 20V4M16 20v-7M2 20h20",
   spark: "M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z",
+  link: "M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1",
   gear: "M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1",
 };
 
@@ -38,6 +39,7 @@ export const ADMIN_NAV: Item[] = [
   { href: "/stocktake", label: "棚卸", icon: "check", group: "在庫" },
   { href: "/pos", label: "レジ", icon: "register", group: "店舗" },
   { href: "/pos/sales", label: "レジ売上", icon: "chart", group: "店舗" },
+  { href: "/settings/smaregi", label: "スマレジ連携", icon: "link", group: "店舗" },
   { href: "/accounting", label: "会計", icon: "book", group: "経理" },
   { href: "/forecast", label: "売上・資金繰り予測", icon: "trend", group: "経理" },
   { href: "/hr", label: "人事・給与", icon: "badge", group: "人事" },

@@ -73,6 +73,9 @@ model Company {
   purchaseOrders PurchaseOrder[]
   stockCounts    StockCount[]
   posSales       PosSale[]
+  smaregi        SmaregiLink?
+  smaregiStores  SmaregiStore[]
+  smaregiLogs    SmaregiSyncLog[]
 }
 
 model User {
@@ -136,8 +139,12 @@ model Product {
   levels     StockLevel[]
   supplier   Supplier?       @relation(fields: [supplierId], references: [id])
   supplierId String?
+  // スマレジ連携
+  smaregiId   String? // スマレジの商品ID
+  smaregiHash String? // 最後にスマレジへ送った内容（変わったら送り直す）
 
   @@unique([companyId, code])
+  @@unique([companyId, smaregiId])
 }
 
 model StockMovement {
@@ -150,6 +157,11 @@ model StockMovement {
   qty         Int
   memo        String?
   createdAt   DateTime   @default(now())
+  // スマレジ連携: fromSmaregi はスマレジの取引から来た増減（送り返さない）。smaregiPushedAt はスマレジの在庫へ反映した日時
+  fromSmaregi     Boolean   @default(false)
+  smaregiPushedAt DateTime?
+
+  @@index([warehouseId, smaregiPushedAt])
 }
 
 model Order {
@@ -372,6 +384,7 @@ model Warehouse {
   purchaseOrders PurchaseOrder[]
   stockCounts    StockCount[]
   posSales       PosSale[]
+  smaregiStores  SmaregiStore[]
 }
 
 model StockLevel {
@@ -478,8 +491,11 @@ model PosSale {
   received    Int
   change      Int
   voided      Boolean       @default(false)
+  source      String        @default("AI総務") // AI総務 / スマレジ
+  extId       String? // スマレジの取引ID
   lines       PosSaleLine[]
 
+  @@unique([companyId, extId])
   @@unique([companyId, number])
   @@index([companyId, soldAt])
 }
@@ -573,4 +589,44 @@ model YearEndAdjustment {
   updatedAt         DateTime  @updatedAt
 
   @@unique([employeeId, year])
+}
+
+// ── スマレジ連携 ──
+model SmaregiLink {
+  id           String    @id @default(cuid())
+  companyId    String    @unique
+  company      Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  importSales  Boolean   @default(true) // スマレジの取引 → AI総務の売上・在庫・会計
+  pushProducts Boolean   @default(true) // AI総務の商品 → スマレジの商品
+  pushStock    Boolean   @default(true) // AI総務の入荷・棚卸など → スマレジの在庫
+  categoryId   String? // 新しい商品を登録するスマレジの部門ID
+  importFrom   DateTime // この日時以降の取引を取り込む
+  txCursor     DateTime? // ここまでの更新を取り込み済み
+  stockFrom    DateTime  @default(now()) // この日時以降の在庫の増減をスマレジへ送る
+  lastSyncAt   DateTime?
+  createdAt    DateTime  @default(now())
+}
+
+model SmaregiStore {
+  id          String     @id @default(cuid())
+  companyId   String
+  company     Company    @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  storeId     String // スマレジの店舗ID
+  storeName   String
+  warehouseId String? // 対応するAI総務の倉庫（空なら取り込まない）
+  warehouse   Warehouse? @relation(fields: [warehouseId], references: [id], onDelete: SetNull)
+
+  @@unique([companyId, storeId])
+}
+
+model SmaregiSyncLog {
+  id        String   @id @default(cuid())
+  companyId String
+  company   Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  at        DateTime @default(now())
+  ok        Boolean
+  summary   String
+  detail    String?
+
+  @@index([companyId, at])
 }

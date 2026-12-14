@@ -36,7 +36,7 @@ export default async function PosSales({ searchParams }: { searchParams: SP }) {
         </section>
         <section className="card">
           <h2>会計の一覧</h2>
-          <ul className="list">{sales.map((x) => <li key={x.id}><span><Link href={`/pos/receipt/${x.id}`}>{x.number}</Link> <span className="small mut">{hm(x.soldAt)}・{x.warehouse.name}・{x.cashier}</span></span><span className="nw">{x.voided ? <Badge tone="ng">取消</Badge> : <Badge>{x.method}</Badge>} {yen(x.total)}</span></li>)}</ul>
+          <ul className="list">{sales.map((x) => <li key={x.id}><span><Link href={`/pos/receipt/${x.id}`}>{x.number}</Link> <span className="small mut">{hm(x.soldAt)}・{x.warehouse.name}・{x.cashier}</span></span><span className="nw">{x.source === "スマレジ" && <Badge tone="pri">スマレジ</Badge>} {x.voided ? <Badge tone="ng">取消</Badge> : <Badge>{x.method}</Badge>} {yen(x.total)}</span></li>)}</ul>
           {!sales.length && <p className="mut">ありません。</p>}
         </section>
       </div>

@@ -18,9 +18,9 @@ export default async function Receipt({ params, searchParams }: { params: Promis
       <div className="actions noprint" style={{ justifyContent: "center" }}>
         <Link className="btn pri" href="/pos">レジに戻る</Link>
         <PrintButton />
-        {s.role === "ADMIN" && !r.voided && <form action={voidPosSale.bind(null, r.id)}><button className="btn danger">この会計を取り消す</button></form>}
+        {s.role === "ADMIN" && !r.voided && r.source !== "スマレジ" && <form action={voidPosSale.bind(null, r.id)}><button className="btn danger">この会計を取り消す</button></form>}
       </div>
-      <div className="noprint" style={{ maxWidth: 480, margin: "0 auto", width: "100%" }}><Msg ok={one(sp.ok)} error={one(sp.error)} /></div>
+      <div className="noprint" style={{ maxWidth: 480, margin: "0 auto", width: "100%" }}><Msg ok={one(sp.ok)} error={one(sp.error)} />{r.source === "スマレジ" && <p className="small mut" style={{ textAlign: "center" }}>スマレジから取り込んだ会計です。取り消しはスマレジ側で行うと、次の同期でこちらにも反映されます。</p>}</div>
       <div className="receipt">
         <div style={{ textAlign: "center" }}><b style={{ fontSize: 18 }}>{r.company.name}</b><br />{r.warehouse.name}<br />{r.company.phone}{r.company.invoiceRegNo && <><br />登録番号 {r.company.invoiceRegNo}</>}</div>
         <h2 style={{ textAlign: "center", margin: "14px 0 6px" }}>{r.voided ? "取消済み" : "領収書"}</h2>

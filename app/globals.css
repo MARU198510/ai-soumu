@@ -167,3 +167,6 @@ tr:last-child td{border-bottom:0}
 .fwrap{overflow-x:auto}
 @media(max-width:820px){.fchart{min-width:640px}}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.check{display:grid;grid-template-columns:22px 1fr;gap:4px 10px;align-items:start;line-height:1.6}
+.check input{width:22px;min-height:22px;margin-top:2px;grid-row:span 3}
+.receipt .row,.card .row{display:flex;justify-content:space-between;gap:8px}
