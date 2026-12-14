@@ -160,7 +160,7 @@ export function parseCsvRows(rows: string[][], mapping?: Mapping, now = new Date
       }
     }
     if (amount === null || amount === 0) { skipped++; continue; }
-    const description = (m.desc ?? []).map((j) => r[j] ?? "").filter(Boolean).join(" ").replace(/\s+/g, " ").trim() || "（摘要なし）";
+    const description = (m.desc ?? []).map((j) => r[j] ?? "").filter((c) => c && !/^[-ー－]$/.test(c)).join(" ").replace(/\s+/g, " ").trim() || "（摘要なし）";
     const balance = m.balance !== undefined ? parseAmount(r[m.balance] ?? "") : null;
     const base = `c|${date.toISOString().slice(0, 10)}|${amount}|${description}|${balance ?? ""}`;
     const n = seen.get(base) ?? 0;
