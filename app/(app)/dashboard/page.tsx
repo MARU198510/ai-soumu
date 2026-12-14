@@ -3,6 +3,7 @@ import { requireAdmin } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { hm, lastMonths, ymd, yen } from "@/lib/format";
 import { Top } from "@/components/ui";
+import { buildForecast } from "@/lib/forecast-data";
 
 export const metadata = { title: "ホーム" };
 
@@ -26,6 +27,7 @@ export default async function Dashboard() {
     db.product.findMany({ where: { companyId: cid }, orderBy: { code: "asc" } }),
     db.auditLog.findMany({ where: { companyId: cid }, orderBy: { createdAt: "desc" }, take: 8 }),
   ]);
+  const fc = await buildForecast(cid);
   const drafts = await db.invoice.count({ where: { companyId: cid, status: "DRAFT" } });
   const ar = open.reduce((a, i) => a + i.total - i.paid, 0);
   const overdue = open.filter((i) => i.dueDate < now);
@@ -62,6 +64,17 @@ export default async function Dashboard() {
             ))}
           </div>
           <p className="small mut" style={{ marginBottom: 0 }}>薄い色の棒は今月（集計の途中）です。</p>
+        </section>
+        <section className="card">
+          <h2>この先の見通し</h2>
+          <ul className="list">
+            <li><span>来月の売上予測（税抜）</span><b className="nw">{yen(fc.sales.rows[1].value)}</b></li>
+            <li><span>{fc.cash.alerts.min?.label.replace("（今月）", "")}末の残高（6か月で最少）</span><b className={`nw ${fc.cash.alerts.min && fc.cash.alerts.min.closing < 0 ? "down" : ""}`}>{fc.cash.alerts.min ? yen(fc.cash.alerts.min.closing) : "-"}</b></li>
+          </ul>
+          {fc.cash.alerts.shortage ? <div className="alert ng" style={{ margin: "8px 0 0" }}>{fc.cash.alerts.shortage.label.replace("（今月）", "")}に資金が足りなくなる見込みです</div>
+            : fc.cash.alerts.belowSafety ? <div className="alert warn" style={{ margin: "8px 0 0" }}>{fc.cash.alerts.belowSafety.label.replace("（今月）", "")}に残高が1か月分の支出を下回る見込みです</div>
+            : <p className="small mut" style={{ margin: "8px 0 0" }}>6か月先まで、資金に余裕がある見込みです。</p>}
+          <p style={{ margin: "8px 0 0" }}><Link href="/forecast">売上・資金繰りの予測を見る</Link></p>
         </section>
         <section className="card">
           <h2>やること</h2>

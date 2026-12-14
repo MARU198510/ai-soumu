@@ -36,6 +36,32 @@ async function main() {
       ["株式会社つばさ物流", "伊藤 大輔", "運輸", "092-555-5505"],
     ].map(([name, contact, industry, phone]) => db.customer.create({ data: { companyId: cid, name, contact, industry, phone } })),
   );
+  // 保守サービスの月額請求（過去18か月。予測のデモ用に、ゆるやかな成長と季節の波をつける）
+  {
+    const SEASON = [1.0, 0.95, 1.15, 1.0, 0.95, 1.0, 1.05, 0.85, 1.0, 1.05, 1.1, 1.3]; // 1月〜12月
+    const hist = lastMonths(19).slice(0, 18);
+    const now0 = new Date();
+    for (const [k, m] of hist.entries()) {
+      const mon = Number(m.key.slice(5));
+      const amount = Math.round((1_700_000 * (1 + 0.015 * k) * SEASON[mon - 1]) / 1000) * 1000;
+      const d = addDays(m.from, 24);
+      const c = await db.company.update({ where: { id: cid }, data: { invoiceSeq: { increment: 1 } } });
+      const subtotal = amount, tax = Math.floor(amount * 0.1);
+      const inv = await db.invoice.create({
+        data: {
+          companyId: cid, number: c.invoicePrefix + String(c.invoiceSeq).padStart(5, "0"), customerId: customers[k % customers.length].id,
+          issueDate: d, dueDate: addDays(d, 30), subtotal, tax, total: subtotal + tax,
+          lines: { create: [{ description: `システム保守サービス（${m.label}分）`, qty: 1, unitPrice: amount, taxRate: 10 }] },
+        },
+      });
+      await issueInvoice(cid, inv.id, d);
+      const payOn = addDays(d, 28);
+      if (payOn < now0) await recordPayment(cid, inv.id, subtotal + tax, payOn);
+      // 家賃・水道光熱費・通信費
+      await db.$transaction((tx) => postJournal(tx, cid, { date: addDays(m.from, 26), memo: `${m.label} 事務所家賃・光熱費・通信費`, source: "手入力", lines: [{ code: "621", debit: 280_000 }, { code: "631", debit: 38_000 }, { code: "641", debit: 22_000 }, { code: ACC.cash, credit: 340_000 }] }));
+    }
+  }
+
   const wh = await db.warehouse.findFirstOrThrow({ where: { companyId: cid, isDefault: true } });
   const shop = await db.warehouse.create({ data: { companyId: cid, name: "渋谷店" } });
   const supA = await db.supplier.create({ data: { companyId: cid, name: "東和電機販売株式会社", contact: "木村 直人", phone: "03-5550-7701", leadDays: 5 } });

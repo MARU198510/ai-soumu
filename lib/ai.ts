@@ -4,6 +4,7 @@ import { betaZodOutputFormat, betaZodTool } from "@anthropic-ai/sdk/helpers/beta
 import * as z from "zod/v4";
 import { addCustomerNote, createCustomer, EXPENSE_ACCOUNTS, payrollSummary, profitLoss, salesSummary, searchCustomers, stockStatus, unpaidInvoices } from "./ai-data";
 import { audit } from "./auth";
+import { buildForecast, forecastBrief, parseScenario } from "./forecast-data";
 import { todayStr } from "./format";
 import type { Session } from "./session";
 
@@ -80,6 +81,24 @@ export async function runAssistant(s: Session, history: ChatTurn[]): Promise<Cha
       run: async (a) => json(await profitLoss(cid, a.from, a.to)),
     }),
     betaZodTool({
+      name: "forecast",
+      description: "売上の予測（今月から6か月、80%の幅つき）と資金繰り表（月ごとの入金・出金・月末残高、資金不足の警告）を返す。「もしも」の条件（売上の増減%、入金の遅れ日数、臨時の支出や借入）も試せる。",
+      inputSchema: z.object({
+        sales_pct: z.number().optional().describe("売上の増減（%）。例 -20"),
+        delay_days: z.number().optional().describe("入金の遅れ（日）"),
+        extra_out: z.number().optional().describe("臨時の支出（円）"),
+        extra_out_month: z.number().optional().describe("臨時の支出の月（0=今月、1=来月…5）"),
+        extra_in: z.number().optional().describe("借入など臨時の入金（円）"),
+        extra_in_month: z.number().optional().describe("臨時の入金の月（0=今月…5）"),
+      }),
+      run: async (a) => {
+        const v = (x?: number) => (x === undefined ? undefined : String(x));
+        const sc = parseScenario({ sales: v(a.sales_pct), delay: v(a.delay_days), out: v(a.extra_out), outm: v(a.extra_out_month), in: v(a.extra_in), inm: v(a.extra_in_month) });
+        if (!links.some((l) => l.href === "/forecast")) links.push({ label: "売上・資金繰りの予測を開く", href: "/forecast" });
+        return json(forecastBrief(await buildForecast(cid, sc)));
+      },
+    }),
+    betaZodTool({
       name: "create_customer",
       description: "新しい顧客を登録する。利用者がはっきり登録を頼んだときだけ使う。",
       inputSchema: z.object({
@@ -121,7 +140,7 @@ export async function runAssistant(s: Session, history: ChatTurn[]): Promise<Cha
 
   const system = [
     "あなたは中小企業向け業務システム「AI総務」のアシスタントです。利用者は会社の管理者です。",
-    "売上・入金・顧客・在庫・給与・損益について、必ずツールで実際のデータを取ってから答えてください。数字を推測で作らないでください。",
+    "売上・入金・顧客・在庫・給与・損益・今後の売上や資金繰りの予測について、必ずツールで実際のデータを取ってから答えてください。数字を推測で作らないでください。",
     "金額は「1,234,567円」のように書き、税抜か税込かを添えてください。",
     "回答は日本語で、結論を先に、短く。表が役立つときはMarkdownの表を使ってください。",
     "顧客の登録や対応履歴の追加は、利用者がはっきり頼んだときだけ行い、行ったら何を登録したかを伝えてください。",
@@ -213,5 +232,32 @@ export async function draftEmail(p: { purpose: string; tone: string; company: st
     }],
   });
   if (res.stop_reason === "refusal" || !res.parsed_output) throw new Error("文面を作れませんでした。");
+  return res.parsed_output;
+}
+
+/* ---------- 売上・資金繰り予測の解説 ---------- */
+
+const ForecastNoteSchema = z.object({
+  summary: z.string().describe("全体の見通しを2〜3文で"),
+  points: z.array(z.object({ tone: z.enum(["good", "caution", "risk"]), text: z.string() })).describe("気づいた点（3〜5個）"),
+  actions: z.array(z.string()).describe("今からできる具体的な打ち手（2〜4個）"),
+});
+export type ForecastNote = z.infer<typeof ForecastNoteSchema>;
+
+export async function explainForecast(brief: unknown): Promise<ForecastNote> {
+  const res = await client().beta.messages.parse({
+    model: AI_MODEL,
+    max_tokens: 8000,
+    output_config: { effort: "medium", format: betaZodOutputFormat(ForecastNoteSchema) },
+    ...FALLBACK,
+    system: [
+      "あなたは中小企業の経営者を支える財務アドバイザーです。業務システム「AI総務」が計算した売上予測と資金繰り表を、経営者にわかりやすく解説します。",
+      "渡されたデータの数字だけを使い、数字を作らないでください。金額は「123万円」のように丸めてかまいません。",
+      "資金が足りなくなる月や、安全の目安（1か月分の支出）を下回る月があれば最優先で伝えてください。",
+      "予測には幅があることを踏まえ、断定しすぎないでください。専門用語は避け、短い日本語で書いてください。",
+    ].join("\n"),
+    messages: [{ role: "user", content: `次の予測データを解説してください。\n${JSON.stringify(brief)}` }],
+  });
+  if (res.stop_reason === "refusal" || !res.parsed_output) throw new Error("解説を作れませんでした。");
   return res.parsed_output;
 }
