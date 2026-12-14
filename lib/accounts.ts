@@ -23,13 +23,14 @@ export const DEFAULT_ACCOUNTS: { code: string; name: string; type: AccountType }
   { code: "631", name: "水道光熱費", type: "EXPENSE" },
   { code: "641", name: "通信費", type: "EXPENSE" },
   { code: "651", name: "消耗品費", type: "EXPENSE" },
+  { code: "661", name: "支払手数料", type: "EXPENSE" },
   { code: "699", name: "雑費", type: "EXPENSE" },
 ];
 
 export const ACC = {
   cash: "111", ar: "131", inventory: "141", taxPaid: "151", ap: "211", accrued: "221",
   withheld: "231", taxReceived: "241", capital: "311", sales: "411", cogs: "511", salary: "611",
-  shrinkage: "515", otherIncome: "421",
+  shrinkage: "515", otherIncome: "421", fee: "661",
 } as const;
 
 export type PostLine = { code: string; debit?: number; credit?: number };

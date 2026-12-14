@@ -36,6 +36,7 @@ export default async function Suppliers({ searchParams }: { searchParams: SP }) 
               <label className="f">メールアドレス<input name="email" type="email" /></label>
               <label className="f">納期の目安（日）<input name="leadDays" type="number" min={0} defaultValue={7} /></label>
             </div>
+            <label className="f">銀行の振込先名義（カナ・任意）<small>銀行明細の支払を「買掛金」として提案するのに使います</small><input name="payeeName" placeholder="例：ｽｽﾞｷｻﾝｷﾞﾖｳ" /></label>
             <div><button className="btn pri">追加する</button></div>
           </form>
         </section>

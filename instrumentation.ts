@@ -1,6 +1,33 @@
-/** サーバー起動時の処理：スマレジ連携の自動同期（.env の SMAREGI_AUTO_SYNC_MINUTES 分ごと。既定10分、0で停止） */
+/** サーバー起動時の処理：スマレジ連携・銀行APIの自動同期 */
 export async function register() {
   if (process.env.NEXT_RUNTIME !== "nodejs") return;
+  await bankAutoSync();
+  await smaregiAutoSync();
+}
+
+/** GMOあおぞらネット銀行の明細と残高を .env の BANK_AUTO_SYNC_MINUTES 分ごとに取り込む（既定60分、0で停止） */
+async function bankAutoSync() {
+  const { gmoConfig } = await import("./lib/bank/gmo");
+  if (!gmoConfig()) return;
+  const minutes = Number(process.env.BANK_AUTO_SYNC_MINUTES ?? 60);
+  if (!(minutes > 0)) return;
+  const tick = async () => {
+    try {
+      const { gmoCompanies, syncGmo } = await import("./lib/bank/gmo");
+      for (const cid of await gmoCompanies()) {
+        try { await syncGmo(cid); } catch (e) { console.warn(`[銀行] 取り込めませんでした: ${(e as Error).message}`); }
+      }
+    } catch (e) {
+      console.warn(`[銀行] 自動取り込みできませんでした: ${(e as Error).message}`);
+    }
+  };
+  setTimeout(tick, 45_000);
+  setInterval(tick, minutes * 60_000);
+  console.log(`[銀行] ${minutes}分ごとに銀行の明細を自動で取り込みます`);
+}
+
+/** スマレジ連携の自動同期（.env の SMAREGI_AUTO_SYNC_MINUTES 分ごと。既定10分、0で停止） */
+async function smaregiAutoSync() {
   const { smaregiConfig } = await import("./lib/smaregi/client");
   if (!smaregiConfig()) return;
   const minutes = Number(process.env.SMAREGI_AUTO_SYNC_MINUTES ?? 10);

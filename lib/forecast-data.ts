@@ -2,6 +2,7 @@
 import { db } from "./db";
 import { ACC } from "./accounts";
 import { addDays, calcTotals, jstParts, lastMonths, monthStart } from "./format";
+import { bankBalance } from "./bank/ops";
 import { avgDays, cashAlerts, cashPlan, forecastSales, type CashRow, type SalesForecast } from "./forecast";
 
 export const HORIZON = 6; // 今月＋5か月
@@ -38,7 +39,7 @@ export const isDefaultScenario = (s: Scenario) => JSON.stringify(s) === JSON.str
 
 export type Forecast = Awaited<ReturnType<typeof buildForecast>>;
 
-export async function buildForecast(cid: string, sc: Scenario = DEFAULT_SCENARIO, now = new Date()) {
+export async function buildForecast(cid: string, sc: Scenario = DEFAULT_SCENARIO, now = new Date(), basis: "bank" | "book" = "bank") {
   const p = jstParts(now);
   const thisMonth = monthStart(p.y, p.m);
   const past = lastMonths(HISTORY + 1, now).slice(0, HISTORY); // 完了した月（古い順）
@@ -177,7 +178,11 @@ export async function buildForecast(cid: string, sc: Scenario = DEFAULT_SCENARIO
   const otherIn = zeros(), otherOut = zeros();
   if (sc.extraIn) otherIn[sc.extraInMonth] += sc.extraIn;
   if (sc.extraOut) otherOut[sc.extraOutMonth] += sc.extraOut;
-  const openingCash = (cashLines._sum.debit ?? 0) - (cashLines._sum.credit ?? 0);
+  const bookCash = (cashLines._sum.debit ?? 0) - (cashLines._sum.credit ?? 0);
+  // 銀行口座の残高がわかれば、それを今の資金とする（帳簿に未処理の入出金があっても実際の残高から予測できる）
+  const bank = await bankBalance(cid);
+  const useBank = !!bank && basis === "bank";
+  const openingCash = useBank ? bank.total : bookCash;
 
   const rows: CashRow[] = cashPlan({
     months, openingCash, receivables, pipeline, payables, bonus, salesForecast, posShare, collectLagMonths: lag,
@@ -194,7 +199,7 @@ export async function buildForecast(cid: string, sc: Scenario = DEFAULT_SCENARIO
     history: history.slice(-12).map((h) => ({ key: h.key, label: h.label, total: h.total, invoice: h.inv, register: h.pos })),
     actualThisMonth,
     sales: { method: fc.method, trend: fc.trend, monthsUsed: used.length, rows: salesRows },
-    cash: { openingCash, rows, safety, alerts, end },
+    cash: { openingCash, bookCash, bank, basis: useBank ? ("bank" as const) : ("book" as const), rows, safety, alerts, end },
     assumptions: {
       collectDays, termDays, lagMonths: lag, posShare: Math.round(posShare * 1000) / 10, costRatio: Math.round(costRatio * 1000) / 10,
       payrollMonthly, payrollBasis, payDay: company.payDay, fixedMonthly, fixedActual, overdue, pipelineSubtotal,
@@ -211,6 +216,7 @@ export function forecastBrief(f: Forecast) {
     salesHistoryLast12Months: f.history.map((h) => ({ month: h.key, sales: h.total })),
     salesForecast: { method: f.sales.method, monthsOfDataUsed: f.sales.monthsUsed, months: f.sales.rows.map((r) => ({ month: r.key, forecast: r.value, low80: r.low, high80: r.high })) },
     cashNow: f.cash.openingCash,
+    cashNowBasis: f.cash.basis === "bank" ? `銀行口座の残高の合計${f.cash.bank?.pendingCount ? `（帳簿に未処理の銀行明細が${f.cash.bank.pendingCount}件あり）` : ""}` : "会計帳簿の現金預金の残高",
     cashPlan: f.cash.rows.map((r) => ({ month: r.key, cashIn: r.totalIn, cashOut: r.totalOut, endBalance: r.closing, in: r.inflows, out: r.outflows })),
     safetyLine: f.cash.safety,
     alerts: f.cash.alerts,

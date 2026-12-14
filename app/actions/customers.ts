@@ -5,7 +5,7 @@ import { audit, requireAdmin } from "@/lib/auth";
 import { back, str } from "@/lib/action";
 
 function fields(f: FormData) {
-  return { name: str(f, "name"), contact: str(f, "contact") || null, email: str(f, "email") || null, phone: str(f, "phone") || null, address: str(f, "address") || null, industry: str(f, "industry") || null, memo: str(f, "memo") || null };
+  return { name: str(f, "name"), contact: str(f, "contact") || null, email: str(f, "email") || null, phone: str(f, "phone") || null, address: str(f, "address") || null, industry: str(f, "industry") || null, memo: str(f, "memo") || null, payerName: str(f, "payerName") || null };
 }
 
 export async function createCustomer(f: FormData) {

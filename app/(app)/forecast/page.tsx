@@ -22,7 +22,9 @@ export default async function ForecastPage({ searchParams }: { searchParams: SP 
   const sp = await searchParams;
   const q = Object.fromEntries(["sales", "delay", "in", "inm", "out", "outm", "fixed"].map((k) => [k, one(sp[k]) || undefined]));
   const sc = parseScenario(q);
-  const f = await buildForecast(s.cid, sc);
+  const basis = one(sp.basis) === "book" ? "book" : "bank";
+  const f = await buildForecast(s.cid, sc, new Date(), basis);
+  const bk = f.cash.bank;
   const a = f.assumptions, al = f.cash.alerts, rows = f.cash.rows;
   const changed = !isDefaultScenario(sc);
   const next = f.sales.rows[1];
@@ -57,9 +59,10 @@ export default async function ForecastPage({ searchParams }: { searchParams: SP 
         <div className="alert ok" role="status">この先{rows.length}か月は、残高が安全の目安（1か月分の支出）を下回らない見込みです。</div>
       )}
       {changed && <div className="alert warn" role="status">「もしも」の条件を入れた予測を表示しています。<Link href="/forecast">元に戻す</Link></div>}
+      {f.cash.basis === "bank" && bk && bk.pendingCount > 0 && <div className="alert warn" role="status">帳簿に未処理の銀行明細が {bk.pendingCount} 件あります。入金済みの請求書がまだ「入金待ち」として予測に入っている可能性があります。<Link href="/bank">銀行明細で消込む</Link></div>}
 
       <div className="kpis">
-        <div className="kpi"><div className="l">今の現金・預金</div><div className="v">{yen(f.cash.openingCash)}</div><div className="s">会計帳簿の「現金預金」の残高</div></div>
+        <div className="kpi"><div className="l">今の現金・預金</div><div className="v">{yen(f.cash.openingCash)}</div><div className="s">{f.cash.basis === "bank" && bk ? <>銀行残高の合計{bk.at ? `（${ymd(bk.at)}時点）` : ""}・帳簿は {yen(f.cash.bookCash)}　<Link href={`/forecast?${new URLSearchParams({ ...Object.fromEntries(Object.entries(q).filter(([, v]) => v) as [string, string][]), basis: "book" })}`}>帳簿で予測</Link></> : <>会計帳簿の「現金預金」の残高{bk && <>　<Link href="/forecast">銀行残高で予測</Link></>}{!bk && <>　<Link href="/bank">銀行明細を取り込む</Link></>}</>}</div></div>
         <div className="kpi"><div className="l">今月の売上見込み（税抜）</div><div className="v">{yen(cur.value)}</div><div className="s">きょうまでの実績 {yen(f.actualThisMonth)}</div></div>
         <div className="kpi"><div className="l">来月の売上予測（税抜）</div><div className="v">{yen(next.value)}</div><div className="s">80%の確率で {yen(next.low)}〜{yen(next.high)}</div></div>
         <div className="kpi"><div className="l">いちばん少なくなる残高</div><div className={`v ${al.min && al.min.closing < 0 ? "down" : ""}`}>{al.min ? yen(al.min.closing) : "-"}</div><div className="s">{al.min?.label.replace("（今月）", "")}末の見込み</div></div>

@@ -14,7 +14,8 @@
     "test": "tsx --test \"lib/**/*.test.ts\"",
     "postinstall": "prisma generate",
     "vercel-build": "prisma migrate deploy && next build",
-    "smaregi:mock": "node scripts/smaregi-mock.mjs"
+    "smaregi:mock": "node scripts/smaregi-mock.mjs",
+    "bank:mock": "node scripts/bank-mock.mjs"
   },
   "prisma": {
     "seed": "tsx prisma/seed.ts"

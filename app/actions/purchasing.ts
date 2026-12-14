@@ -12,7 +12,7 @@ export async function addSupplier(f: FormData) {
   const name = str(f, "name");
   if (!name) back("/suppliers", { error: "仕入先名を入力してください" });
   const lead = int(f, "leadDays");
-  await db.supplier.create({ data: { companyId: s.cid, name, contact: str(f, "contact") || null, phone: str(f, "phone") || null, email: str(f, "email") || null, leadDays: lead >= 0 ? lead : 7 } });
+  await db.supplier.create({ data: { companyId: s.cid, name, contact: str(f, "contact") || null, phone: str(f, "phone") || null, email: str(f, "email") || null, leadDays: lead >= 0 ? lead : 7, payeeName: str(f, "payeeName") || null } });
   await audit(s, "仕入先を追加", name);
   back("/suppliers", { ok: `「${name}」を追加しました` });
 }

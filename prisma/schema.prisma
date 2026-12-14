@@ -76,6 +76,10 @@ model Company {
   smaregi        SmaregiLink?
   smaregiStores  SmaregiStore[]
   smaregiLogs    SmaregiSyncLog[]
+  bankAccounts   BankAccount[]
+  bankTxns       BankTxn[]
+  bankRules      BankRule[]
+  bankApi        BankApiLink?
 }
 
 model User {
@@ -106,6 +110,7 @@ model Customer {
   address   String?
   industry  String?
   memo      String?
+  payerName String? // 銀行の振込名義（カナ）。入金の消込に使う
   createdAt DateTime       @default(now())
   orders    Order[]
   invoices  Invoice[]
@@ -407,6 +412,7 @@ model Supplier {
   phone          String?
   email          String?
   leadDays       Int             @default(7)
+  payeeName      String? // 銀行の振込先名義（カナ）。支払の仕訳提案に使う
   createdAt      DateTime        @default(now())
   products       Product[]
   purchaseOrders PurchaseOrder[]
@@ -629,4 +635,83 @@ model SmaregiSyncLog {
   detail    String?
 
   @@index([companyId, at])
+}
+
+// ── 銀行連携 ──
+enum BankTxnStatus {
+  NEW // 未処理
+  MATCHED // 請求書の入金として消込済み
+  POSTED // 明細から仕訳を作成済み
+  LINKED // すでにある仕訳とひも付け済み（給与など）
+  IGNORED // 仕訳しない（口座間の振替など）
+}
+
+model BankAccount {
+  id         String    @id @default(cuid())
+  companyId  String
+  company    Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  name       String // 表示名（例：GMOあおぞら 普通）
+  bankName   String?
+  branchName String?
+  kind       String? // 普通・当座
+  number     String? // 口座番号
+  provider   String    @default("file") // file（明細ファイル取込）| gmo（GMOあおぞらネット銀行API）
+  externalId String? // APIの口座ID
+  balance    Int? // 最新の残高
+  balanceAt  DateTime? // 残高の日時
+  syncedTo   DateTime? // APIで取り込み済みの日
+  archived   Boolean   @default(false)
+  createdAt  DateTime  @default(now())
+  txns       BankTxn[]
+
+  @@unique([companyId, provider, externalId])
+}
+
+model BankTxn {
+  id          String        @id @default(cuid())
+  companyId   String
+  company     Company       @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  accountId   String
+  account     BankAccount   @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  date        DateTime
+  amount      Int // 入金はプラス、出金はマイナス
+  description String
+  balance     Int? // 取引後の残高（わかる場合）
+  dedupeKey   String
+  status      BankTxnStatus @default(NEW)
+  invoiceId   String? // 消込んだ請求書
+  journalId   String? // 作成・ひも付けた仕訳
+  note        String?
+  importedAt  DateTime      @default(now())
+
+  @@unique([accountId, dedupeKey])
+  @@index([companyId, status, date])
+}
+
+model BankRule {
+  id          String   @id @default(cuid())
+  companyId   String
+  company     Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  keyword     String // 摘要に含まれる言葉（カナは全角・大文字にそろえたもの）
+  direction   String // in | out
+  accountCode String
+  taxIncluded Boolean  @default(false)
+  hits        Int      @default(0)
+  createdAt   DateTime @default(now())
+
+  @@unique([companyId, keyword, direction])
+}
+
+model BankApiLink {
+  id           String    @id @default(cuid())
+  companyId    String    @unique
+  company      Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  provider     String    @default("gmo")
+  accessToken  String
+  refreshToken String?
+  expiresAt    DateTime?
+  state        String? // 認可の途中で使う値
+  lastSyncAt   DateTime?
+  lastError    String?
+  createdAt    DateTime  @default(now())
 }
