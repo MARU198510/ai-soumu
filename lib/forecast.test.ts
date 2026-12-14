@@ -68,3 +68,53 @@ test("平均日数", () => {
   assert.equal(avgDays([], 30), 30);
   assert.equal(avgDays([{ from: new Date("2026-01-01"), to: new Date("2026-01-21") }], 30), 20);
 });
+
+import { planItem, weeklyDemand } from "./stock-plan";
+
+test("在庫の最適化：発注点と発注数", () => {
+  // 毎週14個（1日2個）、ばらつきなし、納期7日、30日分
+  const p = planItem({ stock: 10, onOrder: 0, reorderAt: 5, weekly: Array(12).fill(14), leadDays: 7, coverDays: 30, z: 1.6449 });
+  assert.equal(p.daily, 2);
+  assert.equal(p.safety, 0);
+  assert.equal(p.reorderPoint, 14);
+  assert.equal(p.orderQty, 2 * 37 - 10);
+  assert.equal(p.daysLeft, 5);
+  assert.equal(p.status, "発注どき");
+  // 発注中があれば重ねて頼まない
+  assert.equal(planItem({ stock: 10, onOrder: 64, reorderAt: 5, weekly: Array(12).fill(14), leadDays: 7, coverDays: 30, z: 1.6449 }).orderQty, 0);
+});
+
+test("在庫の最適化：ばらつきが大きいと安全在庫が増える", () => {
+  const even = planItem({ stock: 100, onOrder: 0, reorderAt: 0, weekly: Array(12).fill(10), leadDays: 7, coverDays: 30, z: 1.6449 });
+  const bumpy = planItem({ stock: 100, onOrder: 0, reorderAt: 0, weekly: [0, 20, 0, 20, 0, 20, 0, 20, 0, 20, 0, 20], leadDays: 7, coverDays: 30, z: 1.6449 });
+  assert.equal(even.daily, bumpy.daily);
+  assert.ok(bumpy.safety > even.safety);
+});
+
+test("在庫の最適化：欠品・多すぎ・動きなし", () => {
+  const w = Array(12).fill(7);
+  assert.equal(planItem({ stock: 0, onOrder: 0, reorderAt: 0, weekly: w, leadDays: 7, coverDays: 30, z: 1.6 }).status, "欠品");
+  const ex = planItem({ stock: 500, onOrder: 0, reorderAt: 0, weekly: w, leadDays: 7, coverDays: 30, z: 1.6 });
+  assert.equal(ex.status, "多すぎ");
+  assert.equal(ex.excess, 500 - 37 * 2);
+  const idle = planItem({ stock: 8, onOrder: 0, reorderAt: 3, weekly: Array(12).fill(0), leadDays: 7, coverDays: 30, z: 1.6 });
+  assert.equal(idle.status, "動きなし");
+  assert.equal(idle.orderQty, 0);
+});
+
+test("在庫の最適化：週ごとの販売数（取消は差し引く）", () => {
+  const now = new Date("2026-12-14T00:00:00Z");
+  const d = (days: number) => new Date(now.getTime() - days * 86400000);
+  const w = weeklyDemand([
+    { kind: "出庫", qty: -5, createdAt: d(1) },
+    { kind: "レジ販売", qty: -2, createdAt: d(2) },
+    { kind: "レジ取消", qty: 1, createdAt: d(2) },
+    { kind: "入庫", qty: 50, createdAt: d(3) },
+    { kind: "出庫", qty: -3, createdAt: d(80) },
+    { kind: "出庫", qty: -9, createdAt: d(200) },
+  ], now);
+  assert.equal(w.length, 12);
+  assert.equal(w[11], 6);
+  assert.equal(w[0], 3);
+  assert.equal(w.reduce((a, b) => a + b, 0), 9);
+});

@@ -52,7 +52,7 @@ export async function confirmOrder(companyId: string, orderId: string, now = new
       if (!l.productId) continue;
       const p = await tx.product.findUnique({ where: { id: l.productId } });
       if (!p) continue;
-      await adjustStock(tx, { productId: p.id, warehouseId: wh.id, delta: -l.qty, kind: "出庫", memo: `受注 ${o.number}` });
+      await adjustStock(tx, { productId: p.id, warehouseId: wh.id, delta: -l.qty, kind: "出庫", memo: `受注 ${o.number}`, at: now });
       costs.set(p.id, p.unitCost);
     }
     await tx.order.update({ where: { id: o.id }, data: { status: "CONFIRMED" } });

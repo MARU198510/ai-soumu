@@ -32,6 +32,7 @@ export const ADMIN_NAV: Item[] = [
   { href: "/orders", label: "受注", icon: "cart", group: "営業" },
   { href: "/invoices", label: "請求書", icon: "doc", group: "営業" },
   { href: "/inventory", label: "在庫", icon: "box", group: "在庫" },
+  { href: "/inventory/plan", label: "在庫の最適化", icon: "trend", group: "在庫" },
   { href: "/purchasing", label: "発注", icon: "truck", group: "在庫" },
   { href: "/suppliers", label: "仕入先", icon: "factory", group: "在庫" },
   { href: "/stocktake", label: "棚卸", icon: "check", group: "在庫" },

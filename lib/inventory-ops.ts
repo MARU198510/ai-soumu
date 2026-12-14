@@ -181,7 +181,7 @@ export async function completeSale(companyId: string, a: { warehouseId: string; 
     const t = posTotals(lines);
     const received = a.method === "現金" ? a.received : t.total;
     if (received < t.total) throw new OpError(`お預かりが足りません（合計 ${t.total.toLocaleString()}円）`);
-    for (const l of lines) await adjustStock(tx, { productId: l.productId, warehouseId: wh.id, delta: -l.qty, kind: "レジ販売" });
+    for (const l of lines) await adjustStock(tx, { productId: l.productId, warehouseId: wh.id, delta: -l.qty, kind: "レジ販売", at });
     const number = await nextSeq(tx, companyId, "pos");
     const sale = await tx.posSale.create({ data: { companyId, number, warehouseId: wh.id, soldAt: at, cashier: a.cashier, method: a.method, ...t, received, change: received - t.total, lines: { create: lines } } });
     const cost = lines.reduce((s, l) => s + l.unitCost * l.qty, 0);
@@ -207,4 +207,26 @@ export async function voidSale(companyId: string, saleId: string) {
     if (cost) await postJournal(tx, companyId, { date: now, memo: `レジ ${s.number} 取消（原価）`, source: "レジ", sourceRef: s.id, lines: [{ code: ACC.inventory, debit: cost }, { code: ACC.cogs, credit: cost }] });
     return tx.posSale.update({ where: { id: s.id }, data: { voided: true } });
   });
+}
+
+/** 在庫の最適化の提案数で、仕入先ごとに発注書の下書きを作る（発注中の商品は除く） */
+export async function draftFromPlan(companyId: string, items: { productId: string; qty: number }[]) {
+  const want = items.filter((i) => i.qty > 0);
+  const prods = await db.product.findMany({ where: { companyId, id: { in: want.map((i) => i.productId) } } });
+  const open = await db.purchaseLine.findMany({ where: { po: { companyId, status: { in: ["DRAFT", "ORDERED", "PARTIAL"] } } } });
+  const pending = new Set(open.map((l) => l.productId));
+  const bySup = new Map<string, { productId: string; qty: number }[]>();
+  let noSupplier = 0, skipped = 0;
+  for (const i of want) {
+    const p = prods.find((x) => x.id === i.productId);
+    if (!p) continue;
+    if (!p.supplierId) { noSupplier++; continue; }
+    if (pending.has(p.id)) { skipped++; continue; }
+    bySup.set(p.supplierId, [...(bySup.get(p.supplierId) ?? []), { productId: p.id, qty: i.qty }]);
+  }
+  const wh = await db.$transaction((tx) => defaultWarehouse(tx, companyId));
+  const made = [];
+  for (const [supplierId, lines] of bySup)
+    made.push(await createPurchaseOrder(companyId, { supplierId, warehouseId: wh.id, date: new Date(), memo: "在庫の最適化の提案から作成", lines }));
+  return { made, skipped, noSupplier };
 }

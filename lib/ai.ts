@@ -5,6 +5,7 @@ import * as z from "zod/v4";
 import { addCustomerNote, createCustomer, EXPENSE_ACCOUNTS, payrollSummary, profitLoss, salesSummary, searchCustomers, stockStatus, unpaidInvoices } from "./ai-data";
 import { audit } from "./auth";
 import { buildForecast, forecastBrief, parseScenario } from "./forecast-data";
+import { buildStockPlan, parsePlanSettings } from "./stock-plan-data";
 import { todayStr } from "./format";
 import type { Session } from "./session";
 
@@ -64,6 +65,19 @@ export async function runAssistant(s: Session, history: ChatTurn[]): Promise<Cha
       description: "商品の在庫数（倉庫別）、発注点、仕入先を返す。",
       inputSchema: z.object({ only_low: z.boolean().describe("true なら発注点以下の商品だけ") }),
       run: async (a) => json(await stockStatus(cid, a.only_low)),
+    }),
+    betaZodTool({
+      name: "stock_plan",
+      description: "在庫の最適化：商品ごとの1日平均の販売数、在庫が何日もつか、提案の発注点、今発注すべき数、多すぎる在庫・動きのない在庫を返す。",
+      inputSchema: z.object({}),
+      run: async () => {
+        const p = await buildStockPlan(cid, parsePlanSettings({}));
+        if (!links.some((l) => l.href === "/inventory/plan")) links.push({ label: "在庫の最適化を開く", href: "/inventory/plan" });
+        return json({
+          settings: { serviceLevelPct: p.settings.level, coverDays: p.settings.cover }, summary: p.summary,
+          products: p.rows.map((r) => ({ code: r.code, name: r.name, supplier: r.supplier, leadDays: r.leadDays, stock: r.stock, onOrder: r.onOrder, dailySales: r.daily, daysLeft: r.daysLeft, currentReorderPoint: r.reorderAt, suggestedReorderPoint: r.reorderPoint, orderNow: r.orderQty, excess: r.excess, status: r.status })),
+        });
+      },
     }),
     betaZodTool({
       name: "payroll_summary",

@@ -24,7 +24,8 @@ export default async function Inventory({ searchParams }: { searchParams: SP }) 
   return (
     <>
       <Top title="在庫" lead={`在庫金額（原価・移動平均）${yen(value)}。発注の目安を下回った商品が ${low} 品目あります。`}>
-        <Link className="btn pri" href="/purchasing">発注へ</Link>
+        <Link className="btn pri" href="/inventory/plan">在庫の最適化</Link>
+        <Link className="btn" href="/purchasing">発注へ</Link>
         <Link className="btn" href="/stocktake">棚卸</Link>
       </Top>
       <Msg ok={one(sp.ok)} error={one(sp.error)} />
