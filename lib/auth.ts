@@ -7,7 +7,12 @@ import { db } from "./db";
 
 export async function getSession() {
   const c = await cookies();
-  return verifySession(c.get(COOKIE)?.value);
+  const s = await verifySession(c.get(COOKIE)?.value);
+  if (!s) return null;
+  // 停止したアカウント・権限を変えたアカウントは、ログイン中の画面でもすぐに反映する
+  const u = await db.user.findUnique({ where: { id: s.uid }, select: { active: true, role: true, companyId: true } });
+  if (!u?.active || u.companyId !== s.cid) return null;
+  return { ...s, role: u.role };
 }
 
 export async function requireUser(): Promise<Session> {
