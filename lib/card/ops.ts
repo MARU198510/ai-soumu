@@ -1,5 +1,5 @@
 import "server-only";
-import { db } from "../db";
+import { db, lockRow } from "../db";
 import { ACC, ensureDefaultAccounts, postJournal } from "../accounts";
 import { OpError } from "../errors";
 import { keywordOf, norm, splitTax, type Rule } from "../bank/match";
@@ -60,6 +60,7 @@ export async function cardSuggestions(cid: string, txns: { id: string; merchant:
 export async function postCardTxn(cid: string, id: string, code: string, opts: { taxIncluded?: boolean; memo?: string; remember?: boolean } = {}) {
   return db.$transaction(async (tx) => {
     await ensureDefaultAccounts(tx, cid);
+    await lockRow(tx, "CardTxn", id);
     const t = await tx.cardTxn.findFirst({ where: { id, companyId: cid }, include: { card: { select: { name: true } } } });
     if (!t) throw new OpError("明細が見つかりません");
     if (t.status !== "NEW") throw new OpError("この明細はすでに処理済みです");
@@ -92,11 +93,13 @@ export async function ignoreCardTxn(cid: string, id: string, note?: string) {
   const t = await db.cardTxn.findFirst({ where: { id, companyId: cid } });
   if (!t) throw new OpError("明細が見つかりません");
   if (t.status !== "NEW") throw new OpError("この明細はすでに処理済みです");
-  await db.cardTxn.update({ where: { id }, data: { status: "IGNORED", note: note?.trim() || "仕訳しない" } });
+  const r = await db.cardTxn.updateMany({ where: { id, companyId: cid, status: "NEW" }, data: { status: "IGNORED", note: note?.trim() || "仕訳しない" } });
+  if (!r.count) throw new OpError("この明細はすでに処理済みです");
 }
 
 export async function undoCardTxn(cid: string, id: string) {
   await db.$transaction(async (tx) => {
+    await lockRow(tx, "CardTxn", id);
     const t = await tx.cardTxn.findFirst({ where: { id, companyId: cid } });
     if (!t) throw new OpError("明細が見つかりません");
     if (t.status === "POSTED" && t.journalId) await tx.journalEntry.deleteMany({ where: { id: t.journalId, companyId: cid, source: CARD_SRC } });

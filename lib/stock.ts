@@ -1,4 +1,4 @@
-import type { Tx } from "./db";
+import { lockRow, type Tx } from "./db";
 import { OpError } from "./errors";
 
 export async function defaultWarehouse(tx: Tx, companyId: string) {
@@ -16,6 +16,9 @@ export async function adjustStock(tx: Tx, a: { productId: string; warehouseId: s
     update: {},
     include: { product: true, warehouse: true },
   });
+  // 同時に売れたときに在庫の確認がすり抜けないよう、行をロックして最新の数を読み直す
+  await lockRow(tx, "StockLevel", lv.id);
+  lv.qty = (await tx.stockLevel.findUniqueOrThrow({ where: { id: lv.id }, select: { qty: true } })).qty;
   if (!a.allowNegative && lv.qty + a.delta < 0) throw new OpError(`「${lv.product.name}」の在庫が${lv.warehouse.name}で足りません（在庫 ${lv.qty} / 必要 ${-a.delta}）`);
   await tx.stockLevel.update({ where: { id: lv.id }, data: { qty: { increment: a.delta } } });
   await tx.product.update({ where: { id: a.productId }, data: { stock: { increment: a.delta } } });

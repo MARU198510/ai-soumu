@@ -1,4 +1,4 @@
-import { db } from "./db";
+import { db, lockRow } from "./db";
 import { ACC, postJournal } from "./accounts";
 import { OpError } from "./errors";
 import { addDays, ymd } from "./format";
@@ -28,6 +28,9 @@ export async function confirmBonus(companyId: string, name: string, paidOn: Date
   const rows = await previewBonus(companyId, paidOn, amounts);
   if (!rows.length) throw new OpError("賞与額を1人以上入力してください");
   return db.$transaction(async (tx) => {
+    // 確定ボタンの2度押しで同じ賞与が二重に支給・仕訳されないようにする
+    await lockRow(tx, "Company", companyId);
+    if (await tx.bonusRun.findFirst({ where: { companyId, name, paidOn } })) throw new OpError(`「${name}」（同じ支給日）はすでに確定しています`);
     const run = await tx.bonusRun.create({ data: { companyId, name, paidOn } });
     let gross = 0, ded = 0, employer = 0;
     for (const r of rows) {

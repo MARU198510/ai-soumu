@@ -81,6 +81,7 @@ export async function toggleUser(id: string) {
 
 /* ───── フェーズ3 ───── */
 
+const isYmd = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(parseYmd(s).getTime());
 const optDate = (f: FormData, k: string) => (str(f, k) ? parseYmd(str(f, k)) : null);
 const nz = (n: number) => (Number.isFinite(n) && n >= 0 ? n : 0);
 
@@ -131,7 +132,7 @@ export async function grantLeave() {
 export async function requestLeave(f: FormData) {
   const { s, eid } = await myEmployee();
   const date = str(f, "date"), days = Number(str(f, "days") || 1);
-  if (!date || ![0.5, 1].includes(days)) back("/me", { error: "日付と日数を選んでください" });
+  if (!isYmd(date) || ![0.5, 1].includes(days)) back("/me", { error: "日付と日数を選んでください" });
   await db.leaveRequest.create({ data: { employeeId: eid, date, days, reason: str(f, "reason") || null } });
   await audit(s, `有給休暇を申請（${date}・${days}日）`);
   back("/me", { ok: "有給休暇を申請しました。承認されると残日数に反映されます。" });
@@ -150,7 +151,8 @@ export async function addLeaveForEmployee(f: FormData) {
   const s = await requireAdmin();
   const employeeId = str(f, "employeeId"), date = str(f, "date"), days = Number(str(f, "days") || 1);
   const e = await db.employee.findFirst({ where: { id: employeeId, companyId: s.cid } });
-  if (!e || !date) back("/hr/leave", { error: "従業員と日付を選んでください" });
+  if (!e || !isYmd(date)) back("/hr/leave", { error: "従業員と日付を選んでください" });
+  if (![0.5, 1].includes(days)) back("/hr/leave", { error: "日数は 1日 か 半日 を選んでください" });
   await db.leaveRequest.create({ data: { employeeId, date, days, status: "承認", reason: str(f, "reason") || "会社が時季指定" } });
   await audit(s, `有給休暇を登録（${date}）`, e.name);
   back("/hr/leave", { ok: `${e.name}さんの有給休暇を登録しました` });
