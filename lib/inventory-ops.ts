@@ -85,7 +85,7 @@ export async function receivePurchaseOrder(companyId: string, poId: string, qtys
       got.push({ amount: q * l.unitCost, taxRate: l.taxRate });
     }
     const t = taxOnNet(got);
-    if (!t.net) throw new OpError("受け取った数を入力してください");
+    if (!got.length) throw new OpError("受け取った数を入力してください");
     const supplier = await tx.supplier.findUniqueOrThrow({ where: { id: po.supplierId }, select: { name: true } });
     await postJournal(tx, companyId, {
       date, memo: `${po.number} 仕入（${supplier.name}）`, source: "発注", sourceRef: po.id,

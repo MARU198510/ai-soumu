@@ -6,6 +6,7 @@
 import { spawnSync, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { copyFileSync, existsSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { connect } from "node:net";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -72,6 +73,16 @@ const env = Object.fromEntries(
 );
 if (!env.AUTH_SECRET || env.AUTH_SECRET.length < 32 || env.AUTH_SECRET.startsWith("change-me")) fail(".env の AUTH_SECRET を32文字以上のランダムな文字列にしてください（.env を消してもう一度起動すると自動で作られます）。");
 
+// 2c. すでに起動しているか。起動したまま更新すると、使用中のファイルを書き換えられず失敗するので、先に確かめる
+const listening = (host) => new Promise((resolve) => {
+  const s = connect({ port: Number(PORT), host });
+  const done = (v) => { s.destroy(); resolve(v); };
+  s.setTimeout(1000, () => done(false)).on("connect", () => done(true)).on("error", () => done(false));
+});
+if (!args.has("--check") && ((await listening("127.0.0.1")) || (await listening("::1")))) {
+  fail(`AI総務はすでに起動しています（またはほかのソフトがポート ${PORT} を使っています）。\n  そのまま使う場合：ブラウザで http://localhost:${PORT} を開いてください。\n  更新した版に切り替える場合：前に開いた黒い画面を閉じてから、もう一度起動してください。`);
+}
+
 // 3. 部品のインストール（初回と、package.json が変わったとき）
 const lock = "node_modules/.package-lock.json";
 if (!existsSync(lock) || statSync("package-lock.json").mtimeMs > statSync(lock).mtimeMs) {
@@ -80,10 +91,11 @@ if (!existsSync(lock) || statSync("package-lock.json").mtimeMs > statSync(lock).
 }
 
 // 3b. データベースの部品（Prisma Client）を作り直す（プログラムの更新で表が増えたとき）
-const gen = "node_modules/.prisma/client/index.js";
+// 最後に書かれる schema.prisma の日時で判断する（途中で失敗したときに、次の起動で作り直すため）
+const gen = "node_modules/.prisma/client/schema.prisma";
 if (!existsSync(gen) || statSync("prisma/schema.prisma").mtimeMs > statSync(gen).mtimeMs) {
   say("データベースの部品を更新します");
-  if (!run("npx", ["prisma", "generate"], { quiet: true }).ok) fail("データベースの部品を作れませんでした。もう一度起動してください。");
+  if (!run("npx", ["prisma", "generate"], { quiet: true }).ok) fail("データベースの部品を作れませんでした。AI総務の黒い画面がほかに開いていたら、すべて閉じてからもう一度起動してください。");
 }
 
 // 4. データベースの表を最新にする
