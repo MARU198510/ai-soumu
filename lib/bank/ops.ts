@@ -1,5 +1,5 @@
 import "server-only";
-import { db, type Tx } from "../db";
+import { db, lockRow, type Tx } from "../db";
 import { ACC, postJournal } from "../accounts";
 import { OpError } from "../errors";
 import { keywordOf, norm, splitTax, suggest, type CashJournal, type OpenInvoice, type Rule, type Suggestion } from "./match";
@@ -85,6 +85,7 @@ export async function suggestionsFor(cid: string, txns: { id: string; date: Date
 }
 
 async function openTxn(tx: Tx, cid: string, id: string) {
+  await lockRow(tx, "BankTxn", id);
   const t = await tx.bankTxn.findFirst({ where: { id, companyId: cid }, include: { account: { select: { name: true } } } });
   if (!t) throw new OpError("明細が見つかりません");
   if (t.status !== "NEW") throw new OpError("この明細はすでに処理済みです");
@@ -101,6 +102,7 @@ export async function applyInvoice(cid: string, txnId: string, invoiceId: string
   return db.$transaction(async (tx) => {
     const t = await openTxn(tx, cid, txnId);
     if (t.amount <= 0) throw new OpError("出金は請求書に消込めません");
+    await lockRow(tx, "Invoice", invoiceId);
     const inv = await tx.invoice.findFirst({ where: { id: invoiceId, companyId: cid }, include: { customer: true } });
     if (!inv) throw new OpError("請求書が見つかりません");
     if (inv.status !== "ISSUED" && inv.status !== "PARTIAL") throw new OpError("発行済みで入金待ちの請求書だけ消込めます");
@@ -180,9 +182,11 @@ export async function ignoreTxn(cid: string, txnId: string, note?: string) {
 /** 処理を取り消して未処理に戻す */
 export async function undoTxn(cid: string, txnId: string) {
   return db.$transaction(async (tx) => {
+    await lockRow(tx, "BankTxn", txnId);
     const t = await tx.bankTxn.findFirst({ where: { id: txnId, companyId: cid } });
     if (!t) throw new OpError("明細が見つかりません");
     if (t.status === "MATCHED" && t.invoiceId) {
+      await lockRow(tx, "Invoice", t.invoiceId);
       const e = t.journalId ? await tx.journalEntry.findFirst({ where: { id: t.journalId, companyId: cid }, include: { lines: { include: { account: true } } } }) : null;
       const applied = e ? e.lines.filter((l) => l.account.code === ACC.ar).reduce((a, l) => a + l.credit, 0) : t.amount;
       const inv = await tx.invoice.findFirst({ where: { id: t.invoiceId, companyId: cid } });

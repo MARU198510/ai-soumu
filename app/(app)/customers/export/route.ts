@@ -1,7 +1,8 @@
 import { getSession } from "@/lib/auth";
 import { db } from "@/lib/db";
 
-const cell = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+// Excel で開いたときに「=」などで始まる値が数式として動かないよう、先頭に ' を付ける
+const cell = (v: unknown) => { const t = String(v ?? ""); return `"${(/^[=+\-@\t\r]/.test(t) ? "'" + t : t).replace(/"/g, '""')}"`; };
 
 export async function GET() {
   const s = await getSession();

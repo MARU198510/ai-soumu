@@ -1,4 +1,4 @@
-import { db, type Tx } from "./db";
+import { db, lockRow, type Tx } from "./db";
 import { ACC, postJournal } from "./accounts";
 import { OpError } from "./errors";
 import { adjustStock, defaultWarehouse, movingAverage } from "./stock";
@@ -69,6 +69,7 @@ export async function cancelPurchaseOrder(companyId: string, poId: string) {
 /** 受領：在庫加算、移動平均で原価更新、商品・仮払消費税／買掛金 */
 export async function receivePurchaseOrder(companyId: string, poId: string, qtys: Record<string, number>, date = new Date()) {
   return db.$transaction(async (tx) => {
+    await lockRow(tx, "PurchaseOrder", poId);
     const po = await tx.purchaseOrder.findFirst({ where: { id: poId, companyId }, include: { lines: true } });
     if (!po) throw new OpError("発注書が見つかりません");
     if (po.status !== "ORDERED" && po.status !== "PARTIAL") throw new OpError("発注済みの発注書だけ受け取れます");
@@ -100,6 +101,7 @@ export async function receivePurchaseOrder(companyId: string, poId: string, qtys
 /** 仕入先への支払：買掛金／現金預金 */
 export async function payPurchaseOrder(companyId: string, poId: string, date = new Date()) {
   return db.$transaction(async (tx) => {
+    await lockRow(tx, "PurchaseOrder", poId);
     const po = await tx.purchaseOrder.findFirst({ where: { id: poId, companyId } });
     if (!po) throw new OpError("発注書が見つかりません");
     const due = po.receivedAmount - po.paidAmount;
@@ -193,6 +195,7 @@ export async function completeSale(companyId: string, a: { warehouseId: string; 
 /** 取消：在庫を戻し、逆仕訳 */
 export async function voidSale(companyId: string, saleId: string) {
   return db.$transaction(async (tx) => {
+    await lockRow(tx, "PosSale", saleId);
     const s = await tx.posSale.findFirst({ where: { id: saleId, companyId }, include: { lines: true } });
     if (!s) throw new OpError("レシートが見つかりません");
     if (s.voided) throw new OpError("すでに取り消されています");

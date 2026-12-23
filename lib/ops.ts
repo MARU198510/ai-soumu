@@ -1,4 +1,4 @@
-import { db, type Tx } from "./db";
+import { db, lockRow, type Tx } from "./db";
 import { ACC, postJournal } from "./accounts";
 import { addDays, calcTotals, ym } from "./format";
 import { taxOnNet } from "./tax";
@@ -44,6 +44,7 @@ export async function createOrder(companyId: string, customerId: string, date: D
 /** 受注確定 → 在庫引当・出庫 → 請求書ドラフト作成 */
 export async function confirmOrder(companyId: string, orderId: string, now = new Date()) {
   return db.$transaction(async (tx) => {
+    await lockRow(tx, "Order", orderId);
     const o = await tx.order.findFirst({ where: { id: orderId, companyId }, include: { lines: true } });
     if (!o) throw new OpError("受注が見つかりません");
     if (o.status !== "RECEIVED") throw new OpError("この受注はすでに処理済みです");
@@ -72,6 +73,7 @@ export async function confirmOrder(companyId: string, orderId: string, now = new
 /** 請求書発行 → 売掛金/売上・仮受消費税、売上原価/商品 の仕訳 */
 export async function issueInvoice(companyId: string, invoiceId: string, date?: Date) {
   return db.$transaction(async (tx) => {
+    await lockRow(tx, "Invoice", invoiceId);
     const inv = await tx.invoice.findFirst({ where: { id: invoiceId, companyId }, include: { lines: true } });
     if (!inv) throw new OpError("請求書が見つかりません");
     if (inv.status !== "DRAFT") throw new OpError("下書きの請求書だけ発行できます");
@@ -93,13 +95,16 @@ export async function issueInvoice(companyId: string, invoiceId: string, date?: 
         date: d, memo: `${inv.number} 売上原価`, source: "請求書", sourceRef: inv.id,
         lines: [{ code: ACC.cogs, debit: cost }, { code: ACC.inventory, credit: cost }],
       });
-    return tx.invoice.update({ where: { id: inv.id }, data: { status: "ISSUED", issueDate: d } });
+    // 下書きのまま日数がたってから発行しても、支払期限は発行日から同じ日数（通常30日）にする
+    const dueDate = new Date(d.getTime() + Math.max(0, inv.dueDate.getTime() - inv.issueDate.getTime()));
+    return tx.invoice.update({ where: { id: inv.id }, data: { status: "ISSUED", issueDate: d, dueDate } });
   });
 }
 
 /** 入金登録 → ステータス更新・消込仕訳（現金預金/売掛金） */
 export async function recordPayment(companyId: string, invoiceId: string, amount: number, paidOn: Date) {
   return db.$transaction(async (tx) => {
+    await lockRow(tx, "Invoice", invoiceId);
     const inv = await tx.invoice.findFirst({ where: { id: invoiceId, companyId } });
     if (!inv) throw new OpError("請求書が見つかりません");
     if (inv.status !== "ISSUED" && inv.status !== "PARTIAL") throw new OpError("発行済みの請求書だけ入金登録できます");
