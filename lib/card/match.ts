@@ -1,7 +1,7 @@
 /** カード明細の仕訳の提案と、銀行明細の「カード代金」との照合（AIは使わない） */
 import { norm, type Rule } from "../bank/match";
 
-export type CardSuggestion = { accountCode: string; taxIncluded: boolean; ruleId?: string; sure: boolean; reason: string };
+export type CardSuggestion = { accountCode: string; taxIncluded: boolean; taxRate?: number; ruleId?: string; sure: boolean; reason: string };
 
 /** よくある利用先の初期ルール（会社ごとに覚えたルールが優先。上から順に見る） */
 const CARD_BUILTIN: [string[], string, string][] = [
@@ -21,7 +21,7 @@ export function suggestCard(t: { merchant: string; amount: number; overseas?: bo
   // 海外での利用・海外のサービスは消費税がかからない（不課税）ものが多い
   const tax = !t.overseas;
   const rule = rules.find((r) => r.direction === "out" && r.keyword && d.includes(r.keyword));
-  if (rule) return { accountCode: rule.accountCode, taxIncluded: rule.taxIncluded, ruleId: rule.id, sure: !!rule.id, reason: "前回と同じ処理（覚えたルール）" };
+  if (rule) return { accountCode: rule.accountCode, taxIncluded: rule.taxIncluded, taxRate: rule.taxRate, ruleId: rule.id, sure: !!rule.id, reason: "前回と同じ処理（覚えたルール）" };
   for (const [words, code, label] of CARD_BUILTIN) {
     if (words.some((w) => w.length >= 2 && d.includes(w))) return { accountCode: code, taxIncluded: tax, sure: false, reason: `よくある利用先（${label}）${t.overseas ? "・海外利用のため消費税なし" : ""}` };
   }

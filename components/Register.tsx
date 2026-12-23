@@ -2,9 +2,10 @@
 import { useEffect, useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
+import { posTotals } from "@/lib/tax";
 import { checkout, type SaleResult } from "@/app/actions/pos";
 
-type P = { id: string; code: string; name: string; price: number; stock: Record<string, number> };
+type P = { id: string; code: string; name: string; price: number; taxRate: number; stock: Record<string, number> };
 type W = { id: string; name: string };
 const yen = (n: number) => "¥" + n.toLocaleString("ja-JP");
 
@@ -27,8 +28,7 @@ export function Register({ products, warehouses }: { products: P[]; warehouses: 
 
   const list = useMemo(() => products.filter((p) => !q || (p.name + p.code).toLowerCase().includes(q.toLowerCase())), [products, q]);
   const lines = Object.entries(cart).filter(([, n]) => n > 0).map(([id, n]) => ({ p: products.find((x) => x.id === id)!, n }));
-  const total = lines.reduce((a, l) => a + l.p.price * l.n, 0);
-  const tax = Math.floor((total * 10) / 110);
+  const { total, byRate } = posTotals(lines.map((l) => ({ qty: l.n, unitPrice: l.p.price, taxRate: l.p.taxRate })));
   const rec = method === "現金" ? Number(received || 0) : total;
   const left = (id: string) => (products.find((x) => x.id === id)?.stock[wh] ?? 0) - (cart[id] ?? 0);
   const add = (id: string, d: number) => setCart((c) => ({ ...c, [id]: Math.max(0, Math.min((c[id] ?? 0) + d, (products.find((x) => x.id === id)?.stock[wh] ?? 0))) }));
@@ -70,7 +70,7 @@ export function Register({ products, warehouses }: { products: P[]; warehouses: 
         <div className="tiles">
           {list.map((p) => (
             <button key={p.id} className="tile" onClick={() => add(p.id, 1)} disabled={left(p.id) <= 0}>
-              <span>{p.name}</span><b>{yen(p.price)}</b><small>{left(p.id) > 0 ? `残り ${left(p.id)}` : "在庫なし"}</small>
+              <span>{p.name}</span><b>{yen(p.price)}</b><small>{p.taxRate === 8 && "軽減8%・"}{left(p.id) > 0 ? `残り ${left(p.id)}` : "在庫なし"}</small>
             </button>
           ))}
         </div>
@@ -80,7 +80,7 @@ export function Register({ products, warehouses }: { products: P[]; warehouses: 
         <h2 style={{ margin: 0 }}>お会計</h2>
         {lines.length ? lines.map(({ p, n }) => (
           <div key={p.id} className="cart-line">
-            <div><b>{p.name}</b><div className="small mut">{yen(p.price)} × {n}</div></div>
+            <div><b>{p.name}{p.taxRate === 8 && " ※"}</b><div className="small mut">{yen(p.price)} × {n}</div></div>
             <div style={{ textAlign: "right" }}>
               <div className="qty"><button onClick={() => add(p.id, -1)} aria-label={`${p.name}を1つ減らす`}>−</button><b style={{ minWidth: 24, textAlign: "center" }}>{n}</b><button onClick={() => add(p.id, 1)} aria-label={`${p.name}を1つ増やす`} disabled={left(p.id) <= 0}>＋</button></div>
               <div><b>{yen(p.price * n)}</b></div>
@@ -88,7 +88,7 @@ export function Register({ products, warehouses }: { products: P[]; warehouses: 
           </div>
         )) : <p className="mut" style={{ margin: 0 }}>左の商品をタップしてください。</p>}
         <div className="total">合計（税込）<b>{yen(total)}</b></div>
-        <div className="small mut" style={{ textAlign: "right", marginTop: -10 }}>うち消費税（10%）{yen(tax)}</div>
+        <div className="small mut" style={{ textAlign: "right", marginTop: -10 }}>{byRate.length ? byRate.map((r) => <div key={r.rate}>うち消費税（{r.rate}%{r.rate === 8 && "※軽減"}）{yen(r.tax)}</div>) : "うち消費税 ¥0"}</div>
         <div className="seg" role="group" aria-label="支払い方法">
           {(["現金", "カード", "QR"] as const).map((m) => <button key={m} className={method === m ? "on" : ""} onClick={() => setMethod(m)} aria-pressed={method === m}>{m === "QR" ? "QR決済" : m}</button>)}
         </div>

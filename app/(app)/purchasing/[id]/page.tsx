@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { requireAdmin } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { ymd, yen } from "@/lib/format";
+import { taxOnNet } from "@/lib/tax";
 import { cancelPO, payPO, placePO, receivePO } from "@/app/actions/purchasing";
 import { PoStatus } from "@/components/PoStatus";
 import { PrintButton } from "@/components/PrintButton";
@@ -14,7 +15,7 @@ export default async function PO({ params, searchParams }: { params: Promise<{ i
   const sp = await searchParams;
   const po = await db.purchaseOrder.findFirst({ where: { id, companyId: s.cid }, include: { supplier: true, warehouse: true, lines: true, company: true } });
   if (!po) notFound();
-  const sub = po.lines.reduce((a, l) => a + l.qty * l.unitCost, 0), tax = Math.floor(sub * 0.1);
+  const t = taxOnNet(po.lines.map((l) => ({ amount: l.qty * l.unitCost, taxRate: l.taxRate })));
   const canReceive = po.status === "ORDERED" || po.status === "PARTIAL";
   const due = po.receivedAmount - po.paidAmount;
   return (
@@ -52,12 +53,13 @@ export default async function PO({ params, searchParams }: { params: Promise<{ i
         <div className="tbl" style={{ marginTop: 12 }}><table>
           <thead><tr><th>品目</th><th className="r">数量</th><th className="r">単価</th><th className="r">金額</th></tr></thead>
           <tbody>
-            {po.lines.map((l) => <tr key={l.id}><td>{l.description}</td><td className="r">{l.qty}</td><td className="r">{yen(l.unitCost)}</td><td className="r">{yen(l.qty * l.unitCost)}</td></tr>)}
-            <tr><td colSpan={3} className="r">小計</td><td className="r">{yen(sub)}</td></tr>
-            <tr><td colSpan={3} className="r">消費税（10%）</td><td className="r">{yen(tax)}</td></tr>
-            <tr><td colSpan={3} className="r"><b>合計</b></td><td className="r"><b>{yen(sub + tax)}</b></td></tr>
+            {po.lines.map((l) => <tr key={l.id}><td>{l.description}{l.taxRate === 8 && " ※"}</td><td className="r">{l.qty}</td><td className="r">{yen(l.unitCost)}</td><td className="r">{yen(l.qty * l.unitCost)}</td></tr>)}
+            <tr><td colSpan={3} className="r">小計</td><td className="r">{yen(t.net)}</td></tr>
+            {t.byRate.map((b) => <tr key={b.rate}><td colSpan={3} className="r">消費税（{b.rate}%対象 {yen(b.amount)}）</td><td className="r">{yen(b.tax)}</td></tr>)}
+            <tr><td colSpan={3} className="r"><b>合計</b></td><td className="r"><b>{yen(t.total)}</b></td></tr>
           </tbody>
         </table></div>
+        {t.byRate.some((b) => b.rate === 8) && <p className="small">※は軽減税率（8%）の対象です。</p>}
         {po.memo && <p className="small">備考：{po.memo}</p>}
       </article>
     </>

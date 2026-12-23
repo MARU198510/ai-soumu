@@ -25,3 +25,9 @@ export const int = (f: FormData, k: string) => {
   const n = Number(String(f.get(k) ?? "").replace(/[,，¥円\s]/g, ""));
   return Number.isFinite(n) ? Math.round(n) : NaN;
 };
+
+/** 「消費税」の選択（空・10・8）を読む */
+export function taxChoice(f: FormData) {
+  const v = str(f, "tax");
+  return { taxIncluded: v === "10" || v === "8", taxRate: v === "8" ? 8 : 10 };
+}

@@ -2,7 +2,8 @@ import Link from "next/link";
 import { requireAdmin } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { ymd, yen } from "@/lib/format";
-import { addProduct } from "@/app/actions/stock";
+import { rateLabel } from "@/lib/tax";
+import { addProduct, setTaxRate } from "@/app/actions/stock";
 import { addWarehouse, transfer } from "@/app/actions/purchasing";
 import { Badge, Msg, one, Top, type SP } from "@/components/ui";
 
@@ -31,14 +32,14 @@ export default async function Inventory({ searchParams }: { searchParams: SP }) 
       <Msg ok={one(sp.ok)} error={one(sp.error)} />
       <div className="tbl">
         <table>
-          <thead><tr><th>コード</th><th>商品名</th><th className="r">販売単価（税抜）</th><th className="r">原価</th>{whs.map((w) => <th key={w.id} className="r">{w.name}</th>)}<th className="r">合計</th><th className="r">発注中</th><th className="r">目安</th><th>状態</th></tr></thead>
+          <thead><tr><th>コード</th><th>商品名</th><th className="r">販売単価（税抜）</th><th>税率</th><th className="r">原価</th>{whs.map((w) => <th key={w.id} className="r">{w.name}</th>)}<th className="r">合計</th><th className="r">発注中</th><th className="r">目安</th><th>状態</th></tr></thead>
           <tbody>
             {products.map((p) => {
               const oo = onOrder.get(p.id) ?? 0;
               return (
                 <tr key={p.id}>
                   <td className="nw">{p.code}</td><td><b>{p.name}</b><div className="small mut">{p.supplier ? `仕入先：${p.supplier.name}` : "仕入先 未設定"}</div></td>
-                  <td className="r">{yen(p.unitPrice)}</td><td className="r">{yen(p.unitCost)}</td>
+                  <td className="r">{yen(p.unitPrice)}</td><td className="nw">{p.taxRate === 8 ? <Badge tone="pri">8% 軽減</Badge> : `${p.taxRate}%`}</td><td className="r">{yen(p.unitCost)}</td>
                   {whs.map((w) => <td key={w.id} className="r">{p.levels.find((l) => l.warehouseId === w.id)?.qty ?? 0}</td>)}
                   <td className="r"><b>{p.stock}</b></td><td className="r">{oo || "-"}</td><td className="r">{p.reorderAt}</td>
                   <td>{p.stock > p.reorderAt ? <Badge tone="ok">十分</Badge> : oo ? <Badge tone="warn">入荷待ち</Badge> : <Badge tone="ng">要発注</Badge>}</td>
@@ -75,6 +76,19 @@ export default async function Inventory({ searchParams }: { searchParams: SP }) 
           {!moves.length && <p className="mut">まだありません。</p>}
         </section>
       </div>
+      {products.length > 0 && (
+        <details className="card" style={{ marginTop: 16 }}>
+          <summary style={{ cursor: "pointer", fontWeight: 700 }}>商品の消費税率を変える（軽減税率8%の設定）</summary>
+          <form action={setTaxRate} className="form" style={{ marginTop: 16, maxWidth: "none" }}>
+            <p className="small mut" style={{ margin: 0 }}>飲食料品（酒類・外食を除く）などは8%です。これから作る受注・発注・レジの会計に使われ、作成済みの伝票は変わりません。</p>
+            <div className="cols">{products.map((p) => <label key={p.id} className="check"><input type="checkbox" name="ids" value={p.id} /><span>{p.name} <span className="small mut">今は {rateLabel(p.taxRate)}</span></span></label>)}</div>
+            <div className="inline" style={{ maxWidth: 420 }}>
+              <label className="f">選んだ商品を<select name="taxRate" defaultValue="8"><option value="8">8%（軽減税率）にする</option><option value="10">10%（標準税率）にする</option></select></label>
+              <button className="btn pri">変更する</button>
+            </div>
+          </form>
+        </details>
+      )}
       <details className="card" style={{ marginTop: 16 }} open={!products.length}>
         <summary style={{ cursor: "pointer", fontWeight: 700 }}>商品を追加</summary>
         <form action={addProduct} className="form" style={{ marginTop: 16 }}>
@@ -86,6 +100,7 @@ export default async function Inventory({ searchParams }: { searchParams: SP }) 
             <label className="f"><span className="req">販売単価（税抜）</span><input name="unitPrice" type="number" min={0} required /></label>
             <label className="f"><span className="req">原価</span><input name="unitCost" type="number" min={0} required /></label>
             <label className="f">発注の目安<input name="reorderAt" type="number" min={0} defaultValue={5} /></label>
+            <label className="f">消費税率<select name="taxRate" defaultValue="10"><option value="10">10%（標準）</option><option value="8">8%（軽減税率）</option></select></label>
           </div>
           <div><button className="btn pri">追加する</button></div>
         </form>

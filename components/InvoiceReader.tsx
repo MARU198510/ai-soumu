@@ -4,7 +4,7 @@ import { registerReadInvoice } from "@/app/actions/ai";
 
 type Read = {
   vendor: string; registration_number: string; invoice_number: string; issue_date: string; due_date: string;
-  subtotal: number; tax: number; total: number; account_code: string; notes: string;
+  subtotal: number; tax: number; total: number; subtotal_reduced?: number; tax_reduced?: number; account_code: string; notes: string;
   lines: { description: string; quantity: number; unit_price: number; amount: number }[];
 };
 
@@ -62,6 +62,10 @@ export function InvoiceReader({ enabled, accounts }: { enabled: boolean; account
               <label className="f">税抜<input name="subtotal" inputMode="numeric" defaultValue={r.subtotal} required /></label>
               <label className="f">消費税<input name="tax" inputMode="numeric" defaultValue={r.tax} required /></label>
               <label className="f">合計<input name="total" inputMode="numeric" defaultValue={r.total} required /></label>
+            </div>
+            <div className="cols">
+              <label className="f">税抜のうち軽減8%の分<input name="subtotal8" inputMode="numeric" defaultValue={r.subtotal_reduced ?? 0} /></label>
+              <label className="f">消費税のうち軽減8%の分<input name="tax8" inputMode="numeric" defaultValue={r.tax_reduced ?? 0} /></label>
             </div>
             <label className="f">勘定科目
               <select name="account" defaultValue={r.account_code}>{accounts.map((a) => <option key={a.code} value={a.code}>{a.code} {a.name}</option>)}</select>

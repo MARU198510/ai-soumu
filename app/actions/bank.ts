@@ -1,7 +1,7 @@
 "use server";
 import { db } from "@/lib/db";
 import { audit, requireAdmin } from "@/lib/auth";
-import { back, int, str } from "@/lib/action";
+import { back, int, str, taxChoice } from "@/lib/action";
 import { OpError } from "@/lib/errors";
 import { ParseError, parseStatement, type Mapping } from "@/lib/bank/parse";
 import { applyAccount, applyCardPayment, applyInvoice, applyJournal, applySure, fillAccountInfo, ignoreTxn, importTxns, undoTxn } from "@/lib/bank/ops";
@@ -49,7 +49,7 @@ export async function bankApply(f: FormData) {
       const inv = await applyInvoice(s.cid, id, str(f, "invoiceId"), { fee: Math.max(0, int(f, "fee") || 0), rememberPayer: f.get("rememberPayer") === "on" || f.get("rememberPayer") === "1" });
       await audit(s, "銀行入金の消込", inv.number);
     } else if (how === "account") {
-      await applyAccount(s.cid, id, str(f, "code"), { taxIncluded: f.get("tax") === "on" || f.get("tax") === "1", memo: str(f, "memo"), remember: f.get("remember") === "on" || f.get("remember") === "1" });
+      await applyAccount(s.cid, id, str(f, "code"), { ...taxChoice(f), memo: str(f, "memo"), remember: f.get("remember") === "on" || f.get("remember") === "1" });
       await audit(s, "銀行明細から仕訳", str(f, "code"));
     } else if (how === "card") {
       const pd = str(f, "payDate");

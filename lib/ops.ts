@@ -1,6 +1,7 @@
 import { db, type Tx } from "./db";
 import { ACC, postJournal } from "./accounts";
 import { addDays, calcTotals, ym } from "./format";
+import { taxOnNet } from "./tax";
 import { calcMonthly, summarize } from "./payroll";
 import { EMP_INS, EMP_INS_BEFORE_2026_04 } from "./rates";
 
@@ -32,7 +33,7 @@ export async function createOrder(companyId: string, customerId: string, date: D
             const p = products.find((x) => x.id === l.productId);
             if (!p) throw new OpError("商品が見つかりません");
             if (!(l.qty > 0)) throw new OpError("数量は1以上にしてください");
-            return { productId: p.id, description: p.name, qty: l.qty, unitPrice: p.unitPrice };
+            return { productId: p.id, description: p.name, qty: l.qty, unitPrice: p.unitPrice, taxRate: p.taxRate };
           }),
         },
       },
@@ -76,12 +77,15 @@ export async function issueInvoice(companyId: string, invoiceId: string, date?: 
     if (inv.status !== "DRAFT") throw new OpError("下書きの請求書だけ発行できます");
     const d = date ?? inv.issueDate;
     const cost = inv.lines.reduce((a, l) => a + l.unitCost * l.qty, 0);
+    const customer = await tx.customer.findUniqueOrThrow({ where: { id: inv.customerId }, select: { name: true } });
     await postJournal(tx, companyId, {
-      date: d, memo: `${inv.number} 売上計上`, source: "請求書", sourceRef: inv.id,
+      date: d, memo: `${inv.number} 売上計上（${customer.name}）`, source: "請求書", sourceRef: inv.id,
       lines: [
         { code: ACC.ar, debit: inv.total },
-        { code: ACC.sales, credit: inv.subtotal },
-        { code: ACC.taxReceived, credit: inv.tax },
+        ...calcTotals(inv.lines).byRate.flatMap((r) => [
+          { code: ACC.sales, credit: r.amount, taxRate: r.rate },
+          { code: ACC.taxReceived, credit: r.tax, taxRate: r.rate },
+        ]),
       ],
     });
     if (cost > 0)
@@ -115,16 +119,16 @@ export async function recordPayment(companyId: string, invoiceId: string, amount
 /** 仕入受領（発注書なしの簡易入庫）→ 在庫加算・移動平均単価・商品/仮払消費税/買掛金 */
 export async function receiveStock(companyId: string, productId: string, qty: number, date = new Date(), warehouseId?: string) {
   return db.$transaction(async (tx) => {
-    const p = await tx.product.findFirst({ where: { id: productId, companyId } });
+    const p = await tx.product.findFirst({ where: { id: productId, companyId }, include: { supplier: { select: { name: true } } } });
     if (!p) throw new OpError("商品が見つかりません");
     if (!(qty > 0)) throw new OpError("数量は1以上にしてください");
     const wh = warehouseId ? await tx.warehouse.findFirst({ where: { id: warehouseId, companyId } }) : await defaultWarehouse(tx, companyId);
     if (!wh) throw new OpError("倉庫が見つかりません");
     await adjustStock(tx, { productId: p.id, warehouseId: wh.id, delta: qty, kind: "入庫", memo: "仕入受領" });
-    const amt = p.unitCost * qty, tax = Math.floor(amt * 0.1);
+    const amt = p.unitCost * qty, { tax } = taxOnNet([{ amount: amt, taxRate: p.taxRate }]);
     await postJournal(tx, companyId, {
-      date, memo: `${p.name} 仕入 ${qty}個`, source: "入庫", sourceRef: p.id,
-      lines: [{ code: ACC.inventory, debit: amt }, { code: ACC.taxPaid, debit: tax }, { code: ACC.ap, credit: amt + tax }],
+      date, memo: `${p.name} 仕入 ${qty}個${p.supplier ? `（${p.supplier.name}）` : ""}`, source: "入庫", sourceRef: p.id,
+      lines: [{ code: ACC.inventory, debit: amt, taxRate: p.taxRate }, { code: ACC.taxPaid, debit: tax, taxRate: p.taxRate }, { code: ACC.ap, credit: amt + tax }],
     });
   });
 }

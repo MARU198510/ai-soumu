@@ -56,13 +56,14 @@ export default async function InvoicePage({ params, searchParams }: { params: Pr
           <table>
             <thead><tr><th>品目</th><th className="r">数量</th><th className="r">単価</th><th className="r">税率</th><th className="r">金額</th></tr></thead>
             <tbody>
-              {inv.lines.map((l) => <tr key={l.id}><td>{l.description}</td><td className="r">{l.qty}</td><td className="r">{yen(l.unitPrice)}</td><td className="r">{l.taxRate}%</td><td className="r">{yen(l.qty * l.unitPrice)}</td></tr>)}
+              {inv.lines.map((l) => <tr key={l.id}><td>{l.description}{l.taxRate === 8 && " ※"}</td><td className="r">{l.qty}</td><td className="r">{yen(l.unitPrice)}</td><td className="r">{l.taxRate}%</td><td className="r">{yen(l.qty * l.unitPrice)}</td></tr>)}
               <tr><td colSpan={4} className="r">小計</td><td className="r">{yen(inv.subtotal)}</td></tr>
               {t.byRate.map((b) => <tr key={b.rate}><td colSpan={4} className="r">消費税（{b.rate}%対象 {yen(b.amount)}）</td><td className="r">{yen(b.tax)}</td></tr>)}
               <tr><td colSpan={4} className="r"><b>合計</b></td><td className="r"><b>{yen(inv.total)}</b></td></tr>
             </tbody>
           </table>
         </div>
+        {t.byRate.some((b) => b.rate === 8) && <p className="small" style={{ margin: "8px 0 0" }}>※は軽減税率（8%）の対象です。</p>}
         {co.bankInfo && <p className="small" style={{ marginTop: 16 }}>お振込先：{co.bankInfo}</p>}
         {inv.payments.length > 0 && (
           <div className="noprint" style={{ marginTop: 16 }}>

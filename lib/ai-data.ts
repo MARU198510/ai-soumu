@@ -91,7 +91,7 @@ export async function stockStatus(cid: string, onlyLow: boolean) {
     .filter((p) => !onlyLow || p.stock <= p.reorderAt)
     .map((p) => ({
       code: p.code, name: p.name, totalStock: p.stock, reorderAt: p.reorderAt, low: p.stock <= p.reorderAt,
-      unitPrice: p.unitPrice, unitCost: p.unitCost, supplier: p.supplier?.name ?? null,
+      unitPrice: p.unitPrice, unitCost: p.unitCost, taxRatePercent: p.taxRate, supplier: p.supplier?.name ?? null,
       byWarehouse: p.levels.map((l) => ({ warehouse: l.warehouse.name, qty: l.qty })),
     }));
 }

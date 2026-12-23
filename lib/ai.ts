@@ -188,6 +188,8 @@ const InvoiceSchema = z.object({
   subtotal: z.number().describe("税抜合計（円）"),
   tax: z.number().describe("消費税額（円）"),
   total: z.number().describe("税込合計（円）"),
+  subtotal_reduced: z.number().describe("税抜合計のうち軽減税率8%対象の分（円）。なければ0"),
+  tax_reduced: z.number().describe("消費税額のうち軽減税率8%の分（円）。なければ0"),
   lines: z.array(z.object({ description: z.string(), quantity: z.number(), unit_price: z.number(), amount: z.number() })),
   account_code: z.enum(EXPENSE_ACCOUNTS.map((a) => a.code) as [string, ...string[]]).describe("最も当てはまる勘定科目コード"),
   notes: z.string().describe("読み取りで気になった点（不鮮明な箇所や合計の不一致など）。なければ空文字"),

@@ -58,7 +58,7 @@ export async function loadContext(cid: string) {
   return {
     invoices: invoices.map<OpenInvoice>((i) => ({ id: i.id, number: i.number, customerId: i.customer.id, customerName: i.customer.name, payerName: i.customer.payerName, rest: i.total - i.paid, dueDate: i.dueDate })),
     journals: [...byEntry.values()].filter((j) => j.amount !== 0 && !usedJ.has(j.id)),
-    rules: rules.map<Rule>((r) => ({ id: r.id, keyword: r.keyword, direction: r.direction as "in" | "out", accountCode: r.accountCode, taxIncluded: r.taxIncluded })),
+    rules: rules.map<Rule>((r) => ({ id: r.id, keyword: r.keyword, direction: r.direction as "in" | "out", accountCode: r.accountCode, taxIncluded: r.taxIncluded, taxRate: r.taxRate })),
     suppliers,
   };
 }
@@ -127,7 +127,7 @@ export async function applyInvoice(cid: string, txnId: string, invoiceId: string
 }
 
 /** 明細から仕訳を作る（入金：現金預金／相手科目、出金：相手科目／現金預金） */
-export async function applyAccount(cid: string, txnId: string, code: string, opts: { taxIncluded?: boolean; memo?: string; remember?: boolean } = {}) {
+export async function applyAccount(cid: string, txnId: string, code: string, opts: { taxIncluded?: boolean; taxRate?: number; memo?: string; remember?: boolean } = {}) {
   return db.$transaction(async (tx) => {
     const t = await openTxn(tx, cid, txnId);
     if (code === ACC.cash) throw new OpError("相手の勘定科目に「現金預金」は選べません。口座間の移動は「仕訳しない」にしてください");
@@ -135,21 +135,22 @@ export async function applyAccount(cid: string, txnId: string, code: string, opt
     if (!acc) throw new OpError("勘定科目を選んでください");
     const amt = Math.abs(t.amount);
     const taxable = !!opts.taxIncluded && (acc.type === "EXPENSE" || acc.type === "REVENUE" || acc.type === "ASSET");
-    const { net, tax } = taxable ? splitTax(amt) : { net: amt, tax: 0 };
+    const { net, tax } = taxable ? splitTax(amt, opts.taxRate) : { net: amt, tax: 0 };
+    const rate = taxable ? opts.taxRate ?? 10 : null;
     const memo = (opts.memo?.trim() || t.description).slice(0, 120);
     const lines = t.amount > 0
-      ? [{ code: ACC.cash, debit: amt }, { code, credit: net }, { code: ACC.taxReceived, credit: tax }]
-      : [{ code, debit: net }, { code: ACC.taxPaid, debit: tax }, { code: ACC.cash, credit: amt }];
+      ? [{ code: ACC.cash, debit: amt }, { code, credit: net, taxRate: rate }, { code: ACC.taxReceived, credit: tax, taxRate: rate }]
+      : [{ code, debit: net, taxRate: rate }, { code: ACC.taxPaid, debit: tax, taxRate: rate }, { code: ACC.cash, credit: amt }];
     const j = await postJournal(tx, cid, { date: t.date, memo: `${memo}（${t.account.name}）`, source: SRC, sourceRef: t.id, lines });
-    await tx.bankTxn.update({ where: { id: t.id }, data: { status: "POSTED", journalId: j?.id ?? null, note: `${acc.name}${tax ? `（消費税${tax.toLocaleString()}円）` : ""}で仕訳` } });
+    await tx.bankTxn.update({ where: { id: t.id }, data: { status: "POSTED", journalId: j?.id ?? null, note: `${acc.name}${tax ? `（消費税${rate}% ${tax.toLocaleString()}円）` : ""}で仕訳` } });
     if (opts.remember) {
       const keyword = keywordOf(t.description);
       if (keyword.length >= 2) {
         const direction = t.amount > 0 ? "in" : "out";
         await tx.bankRule.upsert({
           where: { companyId_keyword_direction: { companyId: cid, keyword, direction } },
-          create: { companyId: cid, keyword, direction, accountCode: code, taxIncluded: taxable, hits: 1 },
-          update: { accountCode: code, taxIncluded: taxable, hits: { increment: 1 } },
+          create: { companyId: cid, keyword, direction, accountCode: code, taxIncluded: taxable, taxRate: rate ?? 10, hits: 1 },
+          update: { accountCode: code, taxIncluded: taxable, taxRate: rate ?? 10, hits: { increment: 1 } },
         });
       }
     }
@@ -234,7 +235,7 @@ export async function applySure(cid: string) {
       if (s.kind === "invoice") await applyInvoice(cid, t.id, s.invoiceId, { fee: s.fee });
       else if (s.kind === "journal") await applyJournal(cid, t.id, s.journalId);
       else if (s.kind === "card") await applyCardPayment(cid, t.id, s.cardId, s.payDate);
-      else if (s.kind === "account") await applyAccount(cid, t.id, s.accountCode, { taxIncluded: s.taxIncluded, remember: !!s.ruleId });
+      else if (s.kind === "account") await applyAccount(cid, t.id, s.accountCode, { taxIncluded: s.taxIncluded, taxRate: s.taxRate, remember: !!s.ruleId });
       else continue;
       n++;
     } catch (e) {

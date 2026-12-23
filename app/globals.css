@@ -94,7 +94,8 @@ tr:last-child td{border-bottom:0}
   .logo{font-size:18px;padding-bottom:8px}
   h1{font-size:22px}
 }
-@media print{.side,.actions,.noprint{display:none!important}.shell{display:block}body{background:#fff}.card,.tbl{border:0}}
+.printonly{display:none}
+@media print{.printonly{display:block}.main{padding:0;max-width:none}.tbl{overflow:visible}.side,.actions,.noprint{display:none!important}.shell{display:block}body{background:#fff}.card,.tbl{border:0}}
 /* レジ（スマホ・タブレット向け） */
 .pos-shell{min-height:100%;display:grid;grid-template-rows:auto minmax(0,1fr)}
 .pos-head{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;background:#fff;border-bottom:1px solid var(--line);padding:10px clamp(12px,2vw,24px)}
