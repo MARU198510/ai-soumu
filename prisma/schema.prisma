@@ -521,6 +521,7 @@ model PosSaleLine {
   unitPrice Int
   unitCost  Int
   taxRate   Int     @default(10)
+  eatIn     Boolean @default(false) // 店内飲食（軽減税率の商品を10%で販売）
 }
 
 model BonusRun {

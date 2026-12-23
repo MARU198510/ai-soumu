@@ -1,6 +1,6 @@
 import { requirePos } from "@/lib/auth";
 import { db } from "@/lib/db";
-import { taxIncluded } from "@/lib/tax";
+import { saleRate, taxIncluded } from "@/lib/tax";
 import { Register } from "@/components/Register";
 
 export const dynamic = "force-dynamic";
@@ -14,7 +14,7 @@ export default async function PosPage() {
   return (
     <Register
       warehouses={whs.map((w) => ({ id: w.id, name: w.name }))}
-      products={prods.map((p) => ({ id: p.id, code: p.code, name: p.name, price: taxIncluded(p.unitPrice, p.taxRate), taxRate: p.taxRate, stock: Object.fromEntries(p.levels.map((l) => [l.warehouseId, l.qty])) }))}
+      products={prods.map((p) => ({ id: p.id, code: p.code, name: p.name, price: taxIncluded(p.unitPrice, p.taxRate), priceIn: taxIncluded(p.unitPrice, saleRate(p.taxRate, true)), taxRate: p.taxRate, stock: Object.fromEntries(p.levels.map((l) => [l.warehouseId, l.qty])) }))}
     />
   );
 }

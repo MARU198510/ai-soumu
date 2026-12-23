@@ -29,7 +29,7 @@ export default async function Receipt({ params, searchParams }: { params: Promis
         <h2 style={{ textAlign: "center", margin: "14px 0 6px" }}>{r.voided ? "取消済み" : "領収書"}</h2>
         <div className="row small"><span>{ymd(r.soldAt)} {hm(r.soldAt)}</span><span>No. {r.number}</span></div>
         <hr />
-        {r.lines.map((l) => <div key={l.id}><div>{l.name}{l.taxRate === 8 && " ※"}</div><div className="row"><span className="mut">{yen(l.unitPrice)} × {l.qty}</span><span>{yen(l.unitPrice * l.qty)}</span></div></div>)}
+        {r.lines.map((l) => <div key={l.id}><div>{l.name}{l.taxRate === 8 && " ※"}{l.eatIn && "（店内飲食）"}</div><div className="row"><span className="mut">{yen(l.unitPrice)} × {l.qty}</span><span>{yen(l.unitPrice * l.qty)}</span></div></div>)}
         <hr />
         <div className="row" style={{ fontSize: 18 }}><b>合計</b><b>{yen(r.total)}</b></div>
         {rates

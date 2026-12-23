@@ -6,6 +6,9 @@ export const rateLabel = (rate: number) => (rate === REDUCED ? "8%（軽減）" 
 
 export const taxIncluded = (price: number, rate = 10) => Math.floor((price * (100 + rate)) / 100);
 
+/** レジでの税率。軽減税率の商品も、店内飲食（外食）なら標準税率になる */
+export const saleRate = (productRate: number, eatIn: boolean) => (eatIn && productRate === REDUCED ? 10 : productRate);
+
 export type RateTotal = { rate: number; total: number; tax: number; net: number };
 
 /** 税込（内税）の明細を税率ごとに合計し、税率ごとに1回だけ端数処理（切り捨て）する */

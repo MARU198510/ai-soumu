@@ -2,11 +2,12 @@
 import { useEffect, useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { posTotals } from "@/lib/tax";
+import { posTotals, saleRate } from "@/lib/tax";
 import { checkout, type SaleResult } from "@/app/actions/pos";
 
-type P = { id: string; code: string; name: string; price: number; taxRate: number; stock: Record<string, number> };
+type P = { id: string; code: string; name: string; price: number; priceIn: number; taxRate: number; stock: Record<string, number> };
 type W = { id: string; name: string };
+const IN = "#in";
 const yen = (n: number) => "¥" + n.toLocaleString("ja-JP");
 
 export function Register({ products, warehouses }: { products: P[]; warehouses: W[] }) {
@@ -20,23 +21,39 @@ export function Register({ products, warehouses }: { products: P[]; warehouses: 
   }, [warehouses]);
   const pickWh = (id: string) => { setWh(id); setCart({}); try { localStorage.setItem("soumu-pos-warehouse", id); } catch {} };
   const [q, setQ] = useState("");
+  // 同じ商品でも店内と持ち帰りは別の行にする。店内飲食の行のキーは「商品ID + IN」
   const [cart, setCart] = useState<Record<string, number>>({});
+  const [eatIn, setEatIn] = useState(false);
   const [method, setMethod] = useState<"現金" | "カード" | "QR">("現金");
   const [received, setReceived] = useState("");
   const [result, setResult] = useState<SaleResult | null>(null);
   const [pending, start] = useTransition();
 
   const list = useMemo(() => products.filter((p) => !q || (p.name + p.code).toLowerCase().includes(q.toLowerCase())), [products, q]);
-  const lines = Object.entries(cart).filter(([, n]) => n > 0).map(([id, n]) => ({ p: products.find((x) => x.id === id)!, n }));
-  const { total, byRate } = posTotals(lines.map((l) => ({ qty: l.n, unitPrice: l.p.price, taxRate: l.p.taxRate })));
+  const lines = Object.entries(cart).filter(([, n]) => n > 0).map(([key, n]) => {
+    const inside = key.endsWith(IN);
+    const p = products.find((x) => x.id === (inside ? key.slice(0, -IN.length) : key))!;
+    return { key, p, n, inside, price: inside ? p.priceIn : p.price, rate: saleRate(p.taxRate, inside) };
+  });
+  const hasReduced = products.some((p) => p.taxRate === 8);
+  const { total, byRate } = posTotals(lines.map((l) => ({ qty: l.n, unitPrice: l.price, taxRate: l.rate })));
   const rec = method === "現金" ? Number(received || 0) : total;
-  const left = (id: string) => (products.find((x) => x.id === id)?.stock[wh] ?? 0) - (cart[id] ?? 0);
-  const add = (id: string, d: number) => setCart((c) => ({ ...c, [id]: Math.max(0, Math.min((c[id] ?? 0) + d, (products.find((x) => x.id === id)?.stock[wh] ?? 0))) }));
-  const reset = () => { setCart({}); setReceived(""); setMethod("現金"); setResult(null); };
+  const left = (id: string) => (products.find((x) => x.id === id)?.stock[wh] ?? 0) - (cart[id] ?? 0) - (cart[id + IN] ?? 0);
+  const add = (key: string, d: number) => setCart((c) => {
+    const id = key.endsWith(IN) ? key.slice(0, -IN.length) : key;
+    const other = c[key === id ? id + IN : id] ?? 0;
+    return { ...c, [key]: Math.max(0, Math.min((c[key] ?? 0) + d, (products.find((x) => x.id === id)?.stock[wh] ?? 0) - other)) };
+  });
+  const keyFor = (p: P) => (eatIn && p.taxRate === 8 ? p.id + IN : p.id);
+  /** 1行だけ、店内と持ち帰りを入れ替える */
+  const flip = (id: string, toIn: boolean) => setCart((c) => ({ ...c, [id + IN]: toIn ? (c[id + IN] ?? 0) + (c[id] ?? 0) : 0, [id]: toIn ? 0 : (c[id] ?? 0) + (c[id + IN] ?? 0) }));
+  /** 会計全体を切り替える（軽減税率の商品だけ） */
+  const switchAll = (toIn: boolean) => { setEatIn(toIn); for (const p of products) if (p.taxRate === 8) flip(p.id, toIn); };
+  const reset = () => { setCart({}); setReceived(""); setMethod("現金"); setEatIn(false); setResult(null); };
 
   function pay() {
     start(async () => {
-      const r = await checkout({ warehouseId: wh, cart: lines.map((l) => ({ productId: l.p.id, qty: l.n })), method, received: rec });
+      const r = await checkout({ warehouseId: wh, cart: lines.map((l) => ({ productId: l.p.id, qty: l.n, eatIn: l.inside })), method, received: rec });
       setResult(r);
       if (r.ok) router.refresh();
     });
@@ -69,8 +86,8 @@ export function Register({ products, warehouses }: { products: P[]; warehouses: 
         </div>
         <div className="tiles">
           {list.map((p) => (
-            <button key={p.id} className="tile" onClick={() => add(p.id, 1)} disabled={left(p.id) <= 0}>
-              <span>{p.name}</span><b>{yen(p.price)}</b><small>{p.taxRate === 8 && "軽減8%・"}{left(p.id) > 0 ? `残り ${left(p.id)}` : "在庫なし"}</small>
+            <button key={p.id} className="tile" onClick={() => add(keyFor(p), 1)} disabled={left(p.id) <= 0}>
+              <span>{p.name}</span><b>{yen(eatIn ? p.priceIn : p.price)}</b><small>{p.taxRate === 8 && (eatIn ? "店内10%・" : "軽減8%・")}{left(p.id) > 0 ? `残り ${left(p.id)}` : "在庫なし"}</small>
             </button>
           ))}
         </div>
@@ -78,12 +95,20 @@ export function Register({ products, warehouses }: { products: P[]; warehouses: 
       </section>
       <aside className="card cart" aria-label="お会計">
         <h2 style={{ margin: 0 }}>お会計</h2>
-        {lines.length ? lines.map(({ p, n }) => (
-          <div key={p.id} className="cart-line">
-            <div><b>{p.name}{p.taxRate === 8 && " ※"}</b><div className="small mut">{yen(p.price)} × {n}</div></div>
+        {hasReduced && (
+          <div className="seg two" role="group" aria-label="持ち帰りか店内飲食か">
+            <button className={eatIn ? "" : "on"} onClick={() => switchAll(false)} aria-pressed={!eatIn}>持ち帰り 8%</button>
+            <button className={eatIn ? "on" : ""} onClick={() => switchAll(true)} aria-pressed={eatIn}>店内飲食 10%</button>
+          </div>
+        )}
+        {lines.length ? lines.map(({ key, p, n, inside, price, rate }) => (
+          <div key={key} className="cart-line">
+            <div><b>{p.name}{rate === 8 && " ※"}</b><div className="small mut">{yen(price)} × {n}</div>
+              {p.taxRate === 8 && <button className="btn sm" style={{ marginTop: 4 }} onClick={() => flip(p.id, !inside)} aria-label={`${p.name}を${inside ? "持ち帰り" : "店内飲食"}に変える`}>{inside ? "店内 10%" : "持ち帰り 8%"} ⇄</button>}
+            </div>
             <div style={{ textAlign: "right" }}>
-              <div className="qty"><button onClick={() => add(p.id, -1)} aria-label={`${p.name}を1つ減らす`}>−</button><b style={{ minWidth: 24, textAlign: "center" }}>{n}</b><button onClick={() => add(p.id, 1)} aria-label={`${p.name}を1つ増やす`} disabled={left(p.id) <= 0}>＋</button></div>
-              <div><b>{yen(p.price * n)}</b></div>
+              <div className="qty"><button onClick={() => add(key, -1)} aria-label={`${p.name}を1つ減らす`}>−</button><b style={{ minWidth: 24, textAlign: "center" }}>{n}</b><button onClick={() => add(key, 1)} aria-label={`${p.name}を1つ増やす`} disabled={left(p.id) <= 0}>＋</button></div>
+              <div><b>{yen(price * n)}</b></div>
             </div>
           </div>
         )) : <p className="mut" style={{ margin: 0 }}>左の商品をタップしてください。</p>}

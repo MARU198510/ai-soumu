@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { posTotals, splitByRate, taxIncluded, taxOnNet } from "./tax";
+import { posTotals, saleRate, splitByRate, taxIncluded, taxOnNet } from "./tax";
 
 test("内税は税率ごとに合計してから切り捨て", () => {
   const t = posTotals([{ qty: 1, unitPrice: 1100, taxRate: 10 }, { qty: 3, unitPrice: 107, taxRate: 8 }, { qty: 1, unitPrice: 199, taxRate: 8 }]);
@@ -21,4 +21,9 @@ test("税抜からの消費税も税率ごと", () => {
   const t = taxOnNet([{ amount: 999, taxRate: 10 }, { amount: 105, taxRate: 8 }, { amount: 105, taxRate: 8 }]);
   assert.deepEqual(t.byRate, [{ rate: 10, amount: 999, tax: 99 }, { rate: 8, amount: 210, tax: 16 }]);
   assert.equal(t.total, 1324);
+});
+
+test("店内飲食は軽減税率の商品だけ10%になる", () => {
+  assert.deepEqual([saleRate(8, false), saleRate(8, true), saleRate(10, true)], [8, 10, 10]);
+  assert.equal(taxIncluded(1200, saleRate(8, true)), 1320);
 });

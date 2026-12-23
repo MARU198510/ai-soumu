@@ -3,7 +3,7 @@ import { ACC, postJournal } from "./accounts";
 import { OpError } from "./errors";
 import { adjustStock, defaultWarehouse, movingAverage } from "./stock";
 import { addDays } from "./format";
-import { posTotals, splitByRate, taxIncluded, taxOnNet } from "./tax";
+import { posTotals, saleRate, splitByRate, taxIncluded, taxOnNet } from "./tax";
 export { posTotals, taxIncluded };
 
 async function nextSeq(tx: Tx, companyId: string, kind: "po" | "pos") {
@@ -158,7 +158,7 @@ export async function postStockCount(companyId: string, warehouseId: string, cou
 
 /* ───────── スマートレジ ───────── */
 
-export type CartLine = { productId: string; qty: number };
+export type CartLine = { productId: string; qty: number; eatIn?: boolean };
 
 export async function completeSale(companyId: string, a: { warehouseId: string; cart: CartLine[]; method: "現金" | "カード" | "QR"; received: number; cashier: string; at?: Date }) {
   const at = a.at ?? new Date();
@@ -171,7 +171,8 @@ export async function completeSale(companyId: string, a: { warehouseId: string; 
     const lines = cart.map((l) => {
       const p = prods.find((x) => x.id === l.productId);
       if (!p || !Number.isInteger(l.qty)) throw new OpError("商品が見つかりません");
-      return { productId: p.id, name: p.name, qty: l.qty, unitPrice: taxIncluded(p.unitPrice, p.taxRate), unitCost: p.unitCost, taxRate: p.taxRate };
+      const taxRate = saleRate(p.taxRate, l.eatIn === true);
+      return { productId: p.id, name: p.name, qty: l.qty, unitPrice: taxIncluded(p.unitPrice, taxRate), unitCost: p.unitCost, taxRate, eatIn: taxRate !== p.taxRate };
     });
     const { byRate, ...t } = posTotals(lines);
     const received = a.method === "現金" ? a.received : t.total;

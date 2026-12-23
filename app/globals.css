@@ -115,6 +115,7 @@ tr:last-child td{border-bottom:0}
 .total{display:flex;justify-content:space-between;align-items:baseline;font-size:15px}
 .total b{font-size:34px}
 .seg{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.seg.two{grid-template-columns:repeat(2,1fr)}
 .seg button{min-height:48px;border-radius:8px;border:1px solid var(--line);background:#fff;font-weight:700;cursor:pointer}
 .seg button.on{background:var(--pri);color:#fff;border-color:var(--pri)}
 .payk{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
