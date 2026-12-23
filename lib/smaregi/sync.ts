@@ -8,9 +8,9 @@
 import { db } from "../db";
 import { ACC, postJournal } from "../accounts";
 import { adjustStock } from "../stock";
-import { taxIncluded } from "../inventory-ops";
+import { splitByRate, taxIncluded } from "../tax";
 import { SmaregiClient, SmaregiError, smaregiConfig, type SmCategory, type SmProduct, type SmStock, type SmStore, type SmTransaction } from "./client";
-import { exTax, mapTransaction, type MappedLine, num, productHash, productPayload, saleJournalLines, smDate, splitRange, txKind } from "./map";
+import { exTax, mapTransaction, type MappedLine, num, productHash, productPayload, saleJournalLines, smDate, smTaxRate, splitRange, txKind, updateBody } from "./map";
 
 export function client(fetchFn?: typeof fetch) {
   const c = smaregiConfig();
@@ -53,7 +53,7 @@ export async function categories(c = client()) {
 /* ───────── 1. 商品 ───────── */
 
 async function smProductsByCode(c: SmaregiClient) {
-  const list = await c.all<SmProduct>("/products", { fields: "productId,productCode,productName,price,cost,taxDivision,stockControlDivision" });
+  const list = await c.all<SmProduct>("/products", { fields: "productId,productCode,productName,price,cost,taxDivision,reduceTaxId,stockControlDivision" });
   return { list, byCode: new Map(list.filter((p) => p.productCode).map((p) => [String(p.productCode), p])) };
 }
 
@@ -80,7 +80,7 @@ export async function pushProducts(companyId: string, c = client()) {
         await db.product.update({ where: { id: p.id }, data: { smaregiId: String(made.productId), smaregiHash: hash } });
         r.created++;
       } else if (p.smaregiHash !== hash) {
-        await c.request("PATCH", `/products/${encodeURIComponent(p.smaregiId)}`, { body });
+        await c.request("PATCH", `/products/${encodeURIComponent(p.smaregiId)}`, { body: updateBody(body, p.smaregiHash) });
         await db.product.update({ where: { id: p.id }, data: { smaregiHash: hash } });
         r.updated++;
       }
@@ -102,9 +102,10 @@ export async function importProducts(companyId: string, c = client()) {
     const id = String(s.productId);
     if (bySm.has(id)) { r.skipped++; continue; }
     const code = (s.productCode || `SR${id}`).slice(0, 40);
-    const unitPrice = exTax(num(s.price), s.taxDivision);
+    const taxRate = smTaxRate(s.reduceTaxId);
+    const unitPrice = exTax(num(s.price), s.taxDivision, taxRate);
     const unitCost = Math.round(num(s.cost));
-    const body = productPayload({ code, name: s.productName, unitPrice, unitCost }, taxIncluded);
+    const body = productPayload({ code, name: s.productName, unitPrice, unitCost, taxRate }, taxIncluded);
     const exist = byCode.get(code);
     if (exist) {
       if (exist.smaregiId) { r.skipped++; continue; }
@@ -112,7 +113,7 @@ export async function importProducts(companyId: string, c = client()) {
       r.linked++;
     } else {
       // スマレジ側の価格（税込）をそのまま保つため、送信済みの内容として記録しておく
-      await db.product.create({ data: { companyId, code, name: s.productName, unitPrice, unitCost, smaregiId: id, smaregiHash: productHash(body) } });
+      await db.product.create({ data: { companyId, code, name: s.productName, unitPrice, unitCost, taxRate, smaregiId: id, smaregiHash: productHash(body) } });
       r.created++;
     }
   }
@@ -160,7 +161,7 @@ export async function importSales(companyId: string, c = client(), now = new Dat
   return r;
 }
 
-async function resolveProduct(companyId: string, l: { smProductId: string | null; code: string | null; name: string; unitPrice: number; smCost: number | null }, cache: Map<string, string>) {
+async function resolveProduct(companyId: string, l: { smProductId: string | null; code: string | null; name: string; unitPrice: number; taxRate: number; smCost: number | null }, cache: Map<string, string>) {
   const key = l.smProductId ?? `code:${l.code}`;
   if (cache.has(key)) return { id: cache.get(key)!, created: false };
   let p = l.smProductId ? await db.product.findUnique({ where: { companyId_smaregiId: { companyId, smaregiId: l.smProductId } } }) : null;
@@ -172,9 +173,10 @@ async function resolveProduct(companyId: string, l: { smProductId: string | null
   if (!p && l.smProductId) {
     // AI総務にまだない商品はスマレジの内容で登録しておく
     const code = l.code || `SR${l.smProductId}`;
-    const unitPrice = exTax(l.unitPrice, "0");
+    const taxRate = l.taxRate === 8 ? 8 : 10;
+    const unitPrice = exTax(l.unitPrice, "0", taxRate);
     const unitCost = Math.round(l.smCost ?? 0);
-    p = await db.product.create({ data: { companyId, code, name: l.name, unitPrice, unitCost, smaregiId: l.smProductId, smaregiHash: productHash(productPayload({ code, name: l.name, unitPrice, unitCost }, taxIncluded)) } });
+    p = await db.product.create({ data: { companyId, code, name: l.name, unitPrice, unitCost, taxRate, smaregiId: l.smProductId, smaregiHash: productHash(productPayload({ code, name: l.name, unitPrice, unitCost, taxRate }, taxIncluded)) } });
     created = true;
   }
   if (!p) return { id: null, created };
@@ -208,7 +210,7 @@ async function importOne(companyId: string, warehouseId: string, t: SmTransactio
       // スマレジ側の在庫はスマレジが減らしているので、AI総務の側だけ合わせる（送り返さない）
       await adjustStock(tx, { productId: l.productId, warehouseId, delta: -l.qty, kind: l.qty > 0 ? "レジ販売" : "レジ取消", memo: `スマレジ ${m.number}`, at: m.soldAt, allowNegative: true, fromSmaregi: true });
     }
-    await postJournal(tx, companyId, { date: m.soldAt, memo: `スマレジ ${m.number}（${m.method}）`, source: "スマレジ", sourceRef: sale.id, lines: saleJournalLines(m, ACC) });
+    await postJournal(tx, companyId, { date: m.soldAt, memo: `スマレジ ${m.number}（${m.method}）`, source: "スマレジ", sourceRef: sale.id, lines: saleJournalLines(m, ACC, splitByRate(m.lines, m.total, m.tax)) });
     if (cost) {
       const c = Math.abs(cost);
       const lines2 = cost > 0 ? [{ code: ACC.cogs, debit: c }, { code: ACC.inventory, credit: c }] : [{ code: ACC.inventory, debit: c }, { code: ACC.cogs, credit: c }];
@@ -226,7 +228,7 @@ async function cancelImported(companyId: string, saleId: string) {
     const entries = await tx.journalEntry.findMany({ where: { companyId, source: "スマレジ", sourceRef: s.id }, include: { lines: { include: { account: true } } } });
     const now = new Date();
     for (const e of entries)
-      await postJournal(tx, companyId, { date: now, memo: `${e.memo} 取消`, source: "スマレジ", sourceRef: s.id, lines: e.lines.map((l) => ({ code: l.account.code, debit: l.credit, credit: l.debit })) });
+      await postJournal(tx, companyId, { date: now, memo: `${e.memo} 取消`, source: "スマレジ", sourceRef: s.id, lines: e.lines.map((l) => ({ code: l.account.code, debit: l.credit, credit: l.debit, taxRate: l.taxRate })) });
     await tx.posSale.update({ where: { id: s.id }, data: { voided: true } });
   });
 }

@@ -30,7 +30,7 @@ export function calcTotals(lines: { qty: number; unitPrice: number; taxRate: num
   for (const l of lines) byRate.set(l.taxRate, (byRate.get(l.taxRate) ?? 0) + l.qty * l.unitPrice);
   let subtotal = 0, tax = 0;
   for (const [rate, amt] of byRate) { subtotal += amt; tax += Math.floor((amt * rate) / 100); }
-  return { subtotal, tax, total: subtotal + tax, byRate: [...byRate].map(([rate, amount]) => ({ rate, amount, tax: Math.floor((amount * rate) / 100) })) };
+  return { subtotal, tax, total: subtotal + tax, byRate: [...byRate].sort((a, b) => b[0] - a[0]).map(([rate, amount]) => ({ rate, amount, tax: Math.floor((amount * rate) / 100) })) };
 }
 export const STATUS_LABEL: Record<string, string> = {
   RECEIVED: "受注", CONFIRMED: "確定", CANCELLED: "取消",

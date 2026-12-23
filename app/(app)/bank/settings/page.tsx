@@ -120,7 +120,7 @@ GMO_AOZORA_CLIENT_SECRET=クライアントシークレット`}</pre>
                 {rules.map((r) => (
                   <tr key={r.id}>
                     <td>{r.keyword}</td><td>{r.direction === "in" ? "入金" : "出金"}</td>
-                    <td>{r.accountCode} {accName.get(r.accountCode)}</td><td>{r.taxIncluded ? "10%込み" : "なし"}</td><td className="r">{r.hits}</td>
+                    <td>{r.accountCode} {accName.get(r.accountCode)}</td><td>{r.taxIncluded ? `${r.taxRate}%込み` : "なし"}</td><td className="r">{r.hits}</td>
                     <td><form action={bankDeleteRule}><input type="hidden" name="id" value={r.id} /><button className="btn sm danger">削除</button></form></td>
                   </tr>
                 ))}

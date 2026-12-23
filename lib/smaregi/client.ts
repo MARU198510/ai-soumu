@@ -113,7 +113,7 @@ function short(t: string) {
 /* ── スマレジのデータの形（必要な項目だけ。金額・IDは文字列で届く） ── */
 export type SmStore = { storeId: string; storeCode?: string; storeName: string };
 export type SmCategory = { categoryId: string; categoryName: string };
-export type SmProduct = { productId: string; productCode?: string | null; productName: string; price?: string; cost?: string | null; taxDivision?: string; stockControlDivision?: string; categoryId?: string };
+export type SmProduct = { productId: string; productCode?: string | null; productName: string; price?: string; cost?: string | null; taxDivision?: string; stockControlDivision?: string; reduceTaxId?: string | number | null; categoryId?: string };
 export type SmStock = { storeId: string; productId: string; stockAmount: string };
 export type SmDetail = { transactionDetailId?: string; productId?: string | null; productCode?: string | null; productName?: string | null; price?: string | null; salesPrice?: string | null; quantity?: string | null; cost?: string | null; taxRate?: string | null; taxDivision?: string | null };
 export type SmTransaction = {

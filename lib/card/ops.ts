@@ -48,7 +48,7 @@ export async function importCardTxns(cid: string, cardId: string, rows: CardRow[
 
 export async function loadRules(cid: string): Promise<Rule[]> {
   const rules = await db.bankRule.findMany({ where: { companyId: cid, direction: "out" }, orderBy: [{ hits: "desc" }] });
-  return rules.map((r) => ({ id: r.id, keyword: r.keyword, direction: "out", accountCode: r.accountCode, taxIncluded: r.taxIncluded }));
+  return rules.map((r) => ({ id: r.id, keyword: r.keyword, direction: "out", accountCode: r.accountCode, taxIncluded: r.taxIncluded, taxRate: r.taxRate }));
 }
 
 export async function cardSuggestions(cid: string, txns: { id: string; merchant: string; amount: number; overseas: boolean }[]) {
@@ -57,7 +57,7 @@ export async function cardSuggestions(cid: string, txns: { id: string; merchant:
 }
 
 /** カード明細から仕訳を作る（利用：費用／未払金、返品：未払金／費用） */
-export async function postCardTxn(cid: string, id: string, code: string, opts: { taxIncluded?: boolean; memo?: string; remember?: boolean } = {}) {
+export async function postCardTxn(cid: string, id: string, code: string, opts: { taxIncluded?: boolean; taxRate?: number; memo?: string; remember?: boolean } = {}) {
   return db.$transaction(async (tx) => {
     await ensureDefaultAccounts(tx, cid);
     const t = await tx.cardTxn.findFirst({ where: { id, companyId: cid }, include: { card: { select: { name: true } } } });
@@ -68,20 +68,21 @@ export async function postCardTxn(cid: string, id: string, code: string, opts: {
     if (!acc) throw new OpError("勘定科目を選んでください");
     const amt = Math.abs(t.amount);
     const taxable = !!opts.taxIncluded && (acc.type === "EXPENSE" || acc.type === "ASSET");
-    const { net, tax } = taxable ? splitTax(amt) : { net: amt, tax: 0 };
+    const { net, tax } = taxable ? splitTax(amt, opts.taxRate) : { net: amt, tax: 0 };
+    const rate = taxable ? opts.taxRate ?? 10 : null;
     const memo = (opts.memo?.trim() || t.merchant).slice(0, 120);
     const lines = t.amount > 0
-      ? [{ code, debit: net }, { code: ACC.taxPaid, debit: tax }, { code: ACC.accrued, credit: amt }]
-      : [{ code: ACC.accrued, debit: amt }, { code, credit: net }, { code: ACC.taxPaid, credit: tax }];
+      ? [{ code, debit: net, taxRate: rate }, { code: ACC.taxPaid, debit: tax, taxRate: rate }, { code: ACC.accrued, credit: amt }]
+      : [{ code: ACC.accrued, debit: amt }, { code, credit: net, taxRate: rate }, { code: ACC.taxPaid, credit: tax, taxRate: rate }];
     const j = await postJournal(tx, cid, { date: t.date, memo: `${t.amount < 0 ? "返品・取消 " : ""}${memo}（${t.card.name}）`, source: CARD_SRC, sourceRef: t.id, lines });
-    await tx.cardTxn.update({ where: { id: t.id }, data: { status: "POSTED", journalId: j?.id ?? null, note: `${acc.name}${tax ? `（消費税${tax.toLocaleString()}円）` : ""}で仕訳` } });
+    await tx.cardTxn.update({ where: { id: t.id }, data: { status: "POSTED", journalId: j?.id ?? null, note: `${acc.name}${tax ? `（消費税${rate}% ${tax.toLocaleString()}円）` : ""}で仕訳` } });
     if (opts.remember) {
       const keyword = keywordOf(t.merchant);
       if (keyword.length >= 2) {
         await tx.bankRule.upsert({
           where: { companyId_keyword_direction: { companyId: cid, keyword, direction: "out" } },
-          create: { companyId: cid, keyword, direction: "out", accountCode: code, taxIncluded: taxable, hits: 1 },
-          update: { accountCode: code, taxIncluded: taxable, hits: { increment: 1 } },
+          create: { companyId: cid, keyword, direction: "out", accountCode: code, taxIncluded: taxable, taxRate: rate ?? 10, hits: 1 },
+          update: { accountCode: code, taxIncluded: taxable, taxRate: rate ?? 10, hits: { increment: 1 } },
         });
       }
     }
@@ -114,7 +115,7 @@ export async function applySureCard(cid: string) {
     const s = sug.get(t.id);
     if (!s?.sure) continue;
     try {
-      await postCardTxn(cid, t.id, s.accountCode, { taxIncluded: s.taxIncluded, remember: true });
+      await postCardTxn(cid, t.id, s.accountCode, { taxIncluded: s.taxIncluded, taxRate: s.taxRate, remember: true });
       n++;
     } catch (e) {
       if (e instanceof OpError) errors.push(`${t.merchant}: ${e.message}`);

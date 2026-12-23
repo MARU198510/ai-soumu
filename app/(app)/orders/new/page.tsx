@@ -35,7 +35,7 @@ export default async function NewOrder({ searchParams }: { searchParams: SP }) {
               <label className="f" style={{ flex: "3 1 260px" }}>{i === 0 ? <span className="req">商品</span> : `商品 ${i + 1}`}
                 <select name={`p${i}`} required={i === 0}>
                   <option value="">{i === 0 ? "選んでください" : "（なし）"}</option>
-                  {products.map((p) => <option key={p.id} value={p.id}>{p.name}（{yen(p.unitPrice)}・在庫 {p.stock}）</option>)}
+                  {products.map((p) => <option key={p.id} value={p.id}>{p.name}（{yen(p.unitPrice)}{p.taxRate === 8 ? "・軽減8%" : ""}・在庫 {p.stock}）</option>)}
                 </select>
               </label>
               <label className="f" style={{ flex: "1 1 100px" }}>数量<input type="number" name={`q${i}`} min={1} defaultValue={1} inputMode="numeric" /></label>

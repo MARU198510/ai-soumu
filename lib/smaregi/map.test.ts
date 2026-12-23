@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { exTax, mapTransaction, productHash, productPayload, saleJournalLines, smDate, splitRange, txKind } from "./map";
+import { exTax, mapTransaction, productHash, productPayload, saleJournalLines, smDate, smTaxRate, splitRange, txKind, updateBody } from "./map";
+import { splitByRate } from "../tax";
 
 const ACC = { cash: "111", ar: "131", sales: "411", taxReceived: "241" };
 const base = { transactionHeadId: "101", transactionDateTime: "2026-12-14T10:15:00+09:00", storeId: "1", transactionHeadDivision: "1", cancelDivision: "0" };
@@ -57,4 +58,22 @@ test("日時と期間の分割", () => {
   const r = splitRange(new Date("2026-10-01T00:00:00Z"), new Date("2026-12-14T00:00:00Z"));
   assert.equal(r.length, 3);
   assert.equal(r[2][1].toISOString(), "2026-12-14T00:00:00.000Z");
+});
+
+test("軽減税率の商品は税込8%・軽減税率IDつきで送り、標準に戻すときは指定を消す", () => {
+  const incl = (n: number, r = 10) => Math.floor((n * (100 + r)) / 100);
+  const base8 = { code: "C-1", name: "コーヒー", unitPrice: 1200, unitCost: 700 };
+  const p8 = productPayload({ ...base8, taxRate: 8 }, incl), p10 = productPayload({ ...base8, taxRate: 10 }, incl);
+  assert.deepEqual([p8.price, p8.reduceTaxId, p8.useCategoryReduceTax], ["1296", "10000001", "0"]);
+  assert.deepEqual([updateBody(p10, productHash(p8)).reduceTaxId, updateBody(p10, productHash(p8)).useCategoryReduceTax], [null, "0"]);
+  assert.equal("reduceTaxId" in updateBody(p10, productHash(p10)), false);
+  assert.deepEqual([smTaxRate("10000001"), smTaxRate(10000003), smTaxRate("10000002"), smTaxRate(null)], [8, 8, 10, 10]);
+  assert.equal(exTax(1296, "0", 8), 1200);
+});
+
+test("8%と10%が混ざった会計は税率ごとに仕訳", () => {
+  const m = mapTransaction({ ...base, total: "2180", taxInclude: "180", cashTotal: "2180", details: [
+    { productId: "1", quantity: "1", salesPrice: "1100", taxRate: "10" }, { productId: "2", quantity: "1", salesPrice: "1080", taxRate: "8" }] });
+  assert.deepEqual(saleJournalLines(m, ACC, splitByRate(m.lines, m.total, m.tax)), [
+    { code: "111", debit: 2180 }, { code: "411", credit: 1000, taxRate: 10 }, { code: "241", credit: 100, taxRate: 10 }, { code: "411", credit: 1000, taxRate: 8 }, { code: "241", credit: 80, taxRate: 8 }]);
 });

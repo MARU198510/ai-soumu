@@ -139,6 +139,7 @@ model Product {
   name       String
   unitPrice  Int
   unitCost   Int
+  taxRate    Int             @default(10) // 消費税率（10 / 軽減 8）
   stock      Int             @default(0)
   reorderAt  Int             @default(0)
   createdAt  DateTime        @default(now())
@@ -276,6 +277,7 @@ model JournalLine {
   account   Account      @relation(fields: [accountId], references: [id])
   debit     Int          @default(0)
   credit    Int          @default(0)
+  taxRate   Int? // 消費税率（帳簿に軽減税率の対象だと示すため。対象外は空）
 }
 
 model Employee {
@@ -457,6 +459,7 @@ model PurchaseLine {
   description String
   qty         Int
   unitCost    Int
+  taxRate     Int           @default(10)
   receivedQty Int           @default(0)
 }
 
@@ -518,6 +521,7 @@ model PosSaleLine {
   unitPrice Int
   unitCost  Int
   taxRate   Int     @default(10)
+  eatIn     Boolean @default(false) // 店内飲食（軽減税率の商品を10%で販売）
 }
 
 model BonusRun {
@@ -698,6 +702,7 @@ model BankRule {
   direction   String // in | out
   accountCode String
   taxIncluded Boolean  @default(false)
+  taxRate     Int      @default(10)
   hits        Int      @default(0)
   createdAt   DateTime @default(now())
 

@@ -131,8 +131,8 @@ export default async function CardsPage({ searchParams }: { searchParams: SP }) 
                     {top ? (
                       <form action={cardApply} className="btx-a">
                         <input type="hidden" name="id" value={t.id} /><input type="hidden" name="ret" value={ret} />
-                        <input type="hidden" name="how" value="account" /><input type="hidden" name="code" value={top.accountCode} /><input type="hidden" name="tax" value={top.taxIncluded ? "1" : ""} /><input type="hidden" name="remember" value="1" />
-                        <span>{top.sure ? <Badge tone="ok">確実</Badge> : <Badge tone="warn">候補</Badge>} <b>{accName.get(top.accountCode) ?? top.accountCode} で仕訳{top.taxIncluded ? "（税込10%）" : ""}</b> <span className="small mut">{top.reason}</span></span>
+                        <input type="hidden" name="how" value="account" /><input type="hidden" name="code" value={top.accountCode} /><input type="hidden" name="tax" value={top.taxIncluded ? String(top.taxRate ?? 10) : ""} /><input type="hidden" name="remember" value="1" />
+                        <span>{top.sure ? <Badge tone="ok">確実</Badge> : <Badge tone="warn">候補</Badge>} <b>{accName.get(top.accountCode) ?? top.accountCode} で仕訳{top.taxIncluded ? `（税込${top.taxRate ?? 10}%）` : ""}</b> <span className="small mut">{top.reason}</span></span>
                         <button className="btn sm pri">この処理で確定</button>
                       </form>
                     ) : <div className="btx-a small mut">提案はありません。下の「ほかの処理」から勘定科目を選んでください（選んだ科目は次から提案します）。</div>}
@@ -147,7 +147,7 @@ export default async function CardsPage({ searchParams }: { searchParams: SP }) 
                           </select>
                         </label>
                         <label className="f">摘要<input name="memo" defaultValue={t.merchant} /></label>
-                        <label className="check small"><input type="checkbox" name="tax" defaultChecked={top ? top.taxIncluded : !t.overseas} />消費税10%を含む</label>
+                        <label className="f">消費税<select name="tax" defaultValue={(top ? top.taxIncluded : !t.overseas) ? String(top?.taxRate ?? 10) : ""}><option value="">含まない・対象外</option><option value="10">10%を含む</option><option value="8">8%（軽減）を含む</option></select></label>
                         <label className="check small"><input type="checkbox" name="remember" defaultChecked />次から同じ利用先に提案する</label>
                         <button className="btn sm">仕訳する</button>
                       </form>

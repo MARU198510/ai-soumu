@@ -1,6 +1,7 @@
 // 売上予測・資金繰り予測のためのデータ集め（会社IDで必ず絞り込む）
 import { db } from "./db";
 import { ACC } from "./accounts";
+import { taxOnNet } from "./tax";
 import { addDays, calcTotals, jstParts, lastMonths, monthStart } from "./format";
 import { bankBalance } from "./bank/ops";
 import { avgDays, cashAlerts, cashPlan, forecastSales, type CashRow, type SalesForecast } from "./forecast";
@@ -140,10 +141,10 @@ export async function buildForecast(cid: string, sc: Scenario = DEFAULT_SCENARIO
     const arrive = po.expectedDate ?? addDays(po.orderDate, lead);
     const unpaidReceived = po.receivedAmount - po.paidAmount;
     if (unpaidReceived > 0) { const b = bucket(addDays(arrive, 30)); if (b >= 0) payables[b] += unpaidReceived; }
-    const notYet = po.lines.reduce((a, l) => a + Math.max(0, l.qty - l.receivedQty) * l.unitCost, 0);
+    const notYet = taxOnNet(po.lines.map((l) => ({ amount: Math.max(0, l.qty - l.receivedQty) * l.unitCost, taxRate: l.taxRate }))).total;
     if (notYet > 0 && po.status !== "RECEIVED") {
       const b = bucket(addDays(arrive, 30));
-      if (b >= 0) { const v = Math.floor(notYet * 1.1); payables[b] += v; scheduled[b] += v; }
+      if (b >= 0) { payables[b] += notYet; scheduled[b] += notYet; }
     }
   }
 

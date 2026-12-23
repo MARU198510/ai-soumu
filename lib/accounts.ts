@@ -6,10 +6,14 @@ export const DEFAULT_ACCOUNTS: { code: string; name: string; type: AccountType }
   { code: "131", name: "売掛金", type: "ASSET" },
   { code: "141", name: "商品", type: "ASSET" },
   { code: "151", name: "仮払消費税", type: "ASSET" },
+  { code: "161", name: "有形固定資産", type: "ASSET" },
+  { code: "171", name: "敷金・保証金", type: "ASSET" },
   { code: "211", name: "買掛金", type: "LIABILITY" },
   { code: "221", name: "未払金", type: "LIABILITY" },
   { code: "231", name: "預り金", type: "LIABILITY" },
   { code: "241", name: "仮受消費税", type: "LIABILITY" },
+  { code: "251", name: "短期借入金", type: "LIABILITY" },
+  { code: "261", name: "長期借入金", type: "LIABILITY" },
   { code: "311", name: "資本金", type: "EQUITY" },
   { code: "321", name: "繰越利益剰余金", type: "EQUITY" },
   { code: "411", name: "売上高", type: "REVENUE" },
@@ -28,7 +32,9 @@ export const DEFAULT_ACCOUNTS: { code: string; name: string; type: AccountType }
   { code: "681", name: "接待交際費", type: "EXPENSE" },
   { code: "682", name: "会議費", type: "EXPENSE" },
   { code: "691", name: "新聞図書費", type: "EXPENSE" },
+  { code: "695", name: "減価償却費", type: "EXPENSE" },
   { code: "699", name: "雑費", type: "EXPENSE" },
+  { code: "711", name: "支払利息", type: "EXPENSE" },
 ];
 
 export const ACC = {
@@ -42,7 +48,7 @@ export async function ensureDefaultAccounts(tx: Tx, companyId: string) {
   await tx.account.createMany({ data: DEFAULT_ACCOUNTS.map((a) => ({ ...a, companyId })), skipDuplicates: true });
 }
 
-export type PostLine = { code: string; debit?: number; credit?: number };
+export type PostLine = { code: string; debit?: number; credit?: number; taxRate?: number | null };
 
 export async function postJournal(
   tx: Tx,
@@ -63,7 +69,7 @@ export async function postJournal(
         create: lines.map((l) => {
           const accountId = byCode.get(l.code);
           if (!accountId) throw new Error(`勘定科目 ${l.code} がありません`);
-          return { accountId, debit: l.debit ?? 0, credit: l.credit ?? 0 };
+          return { accountId, debit: l.debit ?? 0, credit: l.credit ?? 0, taxRate: l.taxRate ?? null };
         }),
       },
     },

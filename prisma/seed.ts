@@ -66,17 +66,19 @@ async function main() {
   const shop = await db.warehouse.create({ data: { companyId: cid, name: "渋谷店" } });
   const supA = await db.supplier.create({ data: { companyId: cid, name: "東和電機販売株式会社", contact: "木村 直人", phone: "03-5550-7701", leadDays: 5 } });
   const supB = await db.supplier.create({ data: { companyId: cid, name: "株式会社さくら紙工", contact: "松本 恵", phone: "048-555-7702", leadDays: 3 } });
-  const productDefs: [string, string, number, number, number, number, string, number][] = [
+  const supC = await db.supplier.create({ data: { companyId: cid, name: "丸山食品株式会社", contact: "丸山 渉", phone: "03-5550-7703", leadDays: 4 } });
+  const productDefs: [string, string, number, number, number, number, string, number, number?][] = [
     ["P-001", "業務用タブレット", 48000, 32000, 60, 10, supA.id, 4],
     ["P-002", "ラベルプリンター", 36000, 22000, 30, 10, supA.id, 3],
     ["P-003", "バーコードスキャナー", 18000, 9500, 80, 15, supA.id, 6],
     ["P-004", "レシート用紙（20巻）", 4200, 2100, 70, 20, supB.id, 60],
     ["P-005", "キャッシュドロア", 22000, 13000, 30, 5, supA.id, 2],
     ["P-006", "感熱ラベル（10巻）", 2800, 1200, 40, 15, supB.id, 40],
+    ["P-007", "ドリップコーヒー（10袋）", 1200, 700, 60, 15, supC.id, 40, 8], // 軽減税率
   ];
   const products: Product[] = [];
-  for (const [code, name, unitPrice, unitCost, stock, reorderAt, supplierId, shopQty] of productDefs) {
-    const p = await db.product.create({ data: { companyId: cid, code, name, unitPrice, unitCost, reorderAt, supplierId } });
+  for (const [code, name, unitPrice, unitCost, stock, reorderAt, supplierId, shopQty, taxRate] of productDefs) {
+    const p = await db.product.create({ data: { companyId: cid, code, name, unitPrice, unitCost, reorderAt, supplierId, taxRate: taxRate ?? 10 } });
     await db.$transaction(async (tx) => {
       await adjustStock(tx, { productId: p.id, warehouseId: wh.id, delta: stock, kind: "期首", memo: "期首在庫" });
       await adjustStock(tx, { productId: p.id, warehouseId: shop.id, delta: shopQty, kind: "期首", memo: "期首在庫" });
@@ -91,7 +93,7 @@ async function main() {
     for (let j = 0; j < n; j++) {
       const d = addDays(m.from, 2 + j * 7);
       if (d > now) continue;
-      const c = customers[(k + j) % customers.length], p = products[(k * 2 + j) % products.length];
+      const c = customers[(k + j) % customers.length], p = products[(k * 2 + j) % 6];
       const o = await createOrder(cid, c.id, d, [{ productId: p.id, qty: 3 + ((k + j * 3) % 6) }]);
       const inv = await confirmOrder(cid, o.id, d);
       await issueInvoice(cid, inv.id, d);
@@ -99,7 +101,7 @@ async function main() {
       if (payOn < now && !(k === 3 && j === 0)) await recordPayment(cid, inv.id, inv.total, payOn);
     }
   }
-  await createOrder(cid, customers[1].id, now, [{ productId: products[0].id, qty: 4 }]);
+  await createOrder(cid, customers[1].id, now, [{ productId: products[0].id, qty: 4 }, { productId: products[6].id, qty: 3 }]);
 
   // 発注：入荷済み1件（支払い済み）、発注済み1件
   const po1 = await createPurchaseOrder(cid, { supplierId: supA.id, warehouseId: wh.id, date: addDays(now, -20), lines: [{ productId: products[2].id, qty: 20, unitCost: 9800 }] });
@@ -107,15 +109,15 @@ async function main() {
   const rec = await db.purchaseLine.findMany({ where: { poId: po1.id } });
   await receivePurchaseOrder(cid, po1.id, Object.fromEntries(rec.map((l) => [l.id, l.qty])), addDays(now, -15));
   await payPurchaseOrder(cid, po1.id, addDays(now, -10));
-  const po2 = await createPurchaseOrder(cid, { supplierId: supA.id, warehouseId: wh.id, date: addDays(now, -2), lines: [{ productId: products[1].id, qty: 15 }] });
+  const po2 = await createPurchaseOrder(cid, { supplierId: supA.id, warehouseId: wh.id, date: addDays(now, -2), lines: [{ productId: products[1].id, qty: 15 }, { productId: products[6].id, qty: 30 }] });
   await placePurchaseOrder(cid, po2.id);
   // レジ：直近7日の販売
   for (let k = 6; k >= 0; k--) {
     const day = addDays(now, -k);
     for (let j = 0; j < 3 + (k % 3); j++) {
       const at = new Date(Math.min(day.getTime() - (j * 47 + 30) * 60000, now.getTime() - 60000));
-      const cart = [{ productId: products[3].id, qty: 1 + (j % 2) }, ...(j % 3 === 0 ? [{ productId: products[5].id, qty: 2 }] : [])];
-      const s = posTotals(cart.map((c) => ({ qty: c.qty, unitPrice: taxIncluded(products.find((p) => p.id === c.productId)!.unitPrice) })));
+      const cart = [{ productId: products[3].id, qty: 1 + (j % 2) }, ...(j % 3 === 0 ? [{ productId: products[5].id, qty: 2 }] : []), ...(j % 2 ? [{ productId: products[6].id, qty: 1 }] : [])];
+      const s = posTotals(cart.map((c) => { const p = products.find((x) => x.id === c.productId)!; return { qty: c.qty, unitPrice: taxIncluded(p.unitPrice, p.taxRate), taxRate: p.taxRate }; }));
       const method = (["現金", "カード", "QR"] as const)[j % 3];
       await completeSale(cid, { warehouseId: shop.id, cart, method, received: method === "現金" ? Math.ceil(s.total / 1000) * 1000 : s.total, cashier: "山本 さくら", at });
     }

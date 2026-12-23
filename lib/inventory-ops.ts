@@ -3,6 +3,8 @@ import { ACC, postJournal } from "./accounts";
 import { OpError } from "./errors";
 import { adjustStock, defaultWarehouse, movingAverage } from "./stock";
 import { addDays } from "./format";
+import { posTotals, saleRate, splitByRate, taxIncluded, taxOnNet } from "./tax";
+export { posTotals, taxIncluded };
 
 async function nextSeq(tx: Tx, companyId: string, kind: "po" | "pos") {
   const c = await tx.company.update({ where: { id: companyId }, data: kind === "po" ? { poSeq: { increment: 1 } } : { posSeq: { increment: 1 } } });
@@ -30,7 +32,7 @@ export async function createPurchaseOrder(companyId: string, input: { supplierId
             if (!p) throw new OpError("商品が見つかりません");
             if (!(l.qty > 0)) throw new OpError("数量は1以上にしてください");
             const unitCost = l.unitCost && l.unitCost > 0 ? l.unitCost : p.unitCost;
-            return { productId: p.id, description: p.name, qty: l.qty, unitCost };
+            return { productId: p.id, description: p.name, qty: l.qty, unitCost, taxRate: p.taxRate };
           }),
         },
       },
@@ -70,7 +72,7 @@ export async function receivePurchaseOrder(companyId: string, poId: string, qtys
     const po = await tx.purchaseOrder.findFirst({ where: { id: poId, companyId }, include: { lines: true } });
     if (!po) throw new OpError("発注書が見つかりません");
     if (po.status !== "ORDERED" && po.status !== "PARTIAL") throw new OpError("発注済みの発注書だけ受け取れます");
-    let amount = 0;
+    const got: { amount: number; taxRate: number }[] = [];
     for (const l of po.lines) {
       const q = qtys[l.id] ?? 0;
       if (q < 0 || !Number.isInteger(q)) throw new OpError("受け取った数は0以上の整数にしてください");
@@ -80,17 +82,18 @@ export async function receivePurchaseOrder(companyId: string, poId: string, qtys
       await tx.product.update({ where: { id: p.id }, data: { unitCost: movingAverage(p.stock, p.unitCost, q, l.unitCost) } });
       await adjustStock(tx, { productId: p.id, warehouseId: po.warehouseId, delta: q, kind: "入庫", memo: `発注 ${po.number}` });
       await tx.purchaseLine.update({ where: { id: l.id }, data: { receivedQty: { increment: q } } });
-      amount += q * l.unitCost;
+      got.push({ amount: q * l.unitCost, taxRate: l.taxRate });
     }
-    if (!amount) throw new OpError("受け取った数を入力してください");
-    const tax = Math.floor(amount * 0.1);
+    const t = taxOnNet(got);
+    if (!t.net) throw new OpError("受け取った数を入力してください");
+    const supplier = await tx.supplier.findUniqueOrThrow({ where: { id: po.supplierId }, select: { name: true } });
     await postJournal(tx, companyId, {
-      date, memo: `${po.number} 仕入`, source: "発注", sourceRef: po.id,
-      lines: [{ code: ACC.inventory, debit: amount }, { code: ACC.taxPaid, debit: tax }, { code: ACC.ap, credit: amount + tax }],
+      date, memo: `${po.number} 仕入（${supplier.name}）`, source: "発注", sourceRef: po.id,
+      lines: [...t.byRate.flatMap((r) => [{ code: ACC.inventory, debit: r.amount, taxRate: r.rate }, { code: ACC.taxPaid, debit: r.tax, taxRate: r.rate }]), { code: ACC.ap, credit: t.total }],
     });
     const after = await tx.purchaseLine.findMany({ where: { poId: po.id } });
     const done = after.every((l) => l.receivedQty >= l.qty);
-    return tx.purchaseOrder.update({ where: { id: po.id }, data: { status: done ? "RECEIVED" : "PARTIAL", receivedAmount: { increment: amount + tax } } });
+    return tx.purchaseOrder.update({ where: { id: po.id }, data: { status: done ? "RECEIVED" : "PARTIAL", receivedAmount: { increment: t.total } } });
   });
 }
 
@@ -155,15 +158,7 @@ export async function postStockCount(companyId: string, warehouseId: string, cou
 
 /* ───────── スマートレジ ───────── */
 
-export type CartLine = { productId: string; qty: number };
-
-export function posTotals(lines: { qty: number; unitPrice: number }[], rate = 10) {
-  // 店頭価格は税込表示。内税として税額を逆算（切り捨て）
-  const total = lines.reduce((a, l) => a + l.qty * l.unitPrice, 0);
-  const tax = Math.floor((total * rate) / (100 + rate));
-  return { total, tax, subtotal: total - tax };
-}
-export const taxIncluded = (price: number, rate = 10) => Math.floor((price * (100 + rate)) / 100);
+export type CartLine = { productId: string; qty: number; eatIn?: boolean };
 
 export async function completeSale(companyId: string, a: { warehouseId: string; cart: CartLine[]; method: "現金" | "カード" | "QR"; received: number; cashier: string; at?: Date }) {
   const at = a.at ?? new Date();
@@ -176,9 +171,10 @@ export async function completeSale(companyId: string, a: { warehouseId: string; 
     const lines = cart.map((l) => {
       const p = prods.find((x) => x.id === l.productId);
       if (!p || !Number.isInteger(l.qty)) throw new OpError("商品が見つかりません");
-      return { productId: p.id, name: p.name, qty: l.qty, unitPrice: taxIncluded(p.unitPrice), unitCost: p.unitCost, taxRate: 10 };
+      const taxRate = saleRate(p.taxRate, l.eatIn === true);
+      return { productId: p.id, name: p.name, qty: l.qty, unitPrice: taxIncluded(p.unitPrice, taxRate), unitCost: p.unitCost, taxRate, eatIn: taxRate !== p.taxRate };
     });
-    const t = posTotals(lines);
+    const { byRate, ...t } = posTotals(lines);
     const received = a.method === "現金" ? a.received : t.total;
     if (received < t.total) throw new OpError(`お預かりが足りません（合計 ${t.total.toLocaleString()}円）`);
     for (const l of lines) await adjustStock(tx, { productId: l.productId, warehouseId: wh.id, delta: -l.qty, kind: "レジ販売", at });
@@ -187,7 +183,7 @@ export async function completeSale(companyId: string, a: { warehouseId: string; 
     const cost = lines.reduce((s, l) => s + l.unitCost * l.qty, 0);
     await postJournal(tx, companyId, {
       date: at, memo: `レジ ${number}（${a.method}）`, source: "レジ", sourceRef: sale.id,
-      lines: [{ code: a.method === "現金" ? ACC.cash : ACC.ar, debit: t.total }, { code: ACC.sales, credit: t.subtotal }, { code: ACC.taxReceived, credit: t.tax }],
+      lines: [{ code: a.method === "現金" ? ACC.cash : ACC.ar, debit: t.total }, ...byRate.flatMap((r) => [{ code: ACC.sales, credit: r.net, taxRate: r.rate }, { code: ACC.taxReceived, credit: r.tax, taxRate: r.rate }])],
     });
     if (cost) await postJournal(tx, companyId, { date: at, memo: `レジ ${number} 売上原価`, source: "レジ", sourceRef: sale.id, lines: [{ code: ACC.cogs, debit: cost }, { code: ACC.inventory, credit: cost }] });
     return sale;
@@ -203,7 +199,7 @@ export async function voidSale(companyId: string, saleId: string) {
     for (const l of s.lines) await adjustStock(tx, { productId: l.productId, warehouseId: s.warehouseId, delta: l.qty, kind: "レジ取消", memo: s.number });
     const cost = s.lines.reduce((a, l) => a + l.unitCost * l.qty, 0);
     const now = new Date();
-    await postJournal(tx, companyId, { date: now, memo: `レジ ${s.number} 取消`, source: "レジ", sourceRef: s.id, lines: [{ code: ACC.sales, debit: s.subtotal }, { code: ACC.taxReceived, debit: s.tax }, { code: s.method === "現金" ? ACC.cash : ACC.ar, credit: s.total }] });
+    await postJournal(tx, companyId, { date: now, memo: `レジ ${s.number} 取消`, source: "レジ", sourceRef: s.id, lines: [...(splitByRate(s.lines, s.total, s.tax) ?? [{ rate: null, net: s.subtotal, tax: s.tax }]).flatMap((r) => [{ code: ACC.sales, debit: r.net, taxRate: r.rate }, { code: ACC.taxReceived, debit: r.tax, taxRate: r.rate }]), { code: s.method === "現金" ? ACC.cash : ACC.ar, credit: s.total }] });
     if (cost) await postJournal(tx, companyId, { date: now, memo: `レジ ${s.number} 取消（原価）`, source: "レジ", sourceRef: s.id, lines: [{ code: ACC.inventory, debit: cost }, { code: ACC.cogs, credit: cost }] });
     return tx.posSale.update({ where: { id: s.id }, data: { voided: true } });
   });

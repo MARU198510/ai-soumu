@@ -1,7 +1,7 @@
 "use server";
 import { db } from "@/lib/db";
 import { audit, requireAdmin } from "@/lib/auth";
-import { back, int, str } from "@/lib/action";
+import { back, int, str, taxChoice } from "@/lib/action";
 import { OpError } from "@/lib/errors";
 import { ISSUERS, ParseError, parseCardStatement, type CardMapping } from "@/lib/card/parse";
 import { applySureCard, ignoreCardTxn, importCardTxns, postCardTxn, undoCardTxn } from "@/lib/card/ops";
@@ -48,7 +48,7 @@ export async function cardApply(f: FormData) {
   const ret = str(f, "ret") || P;
   try {
     if (how === "account") {
-      await postCardTxn(s.cid, id, str(f, "code"), { taxIncluded: f.get("tax") === "on" || f.get("tax") === "1", memo: str(f, "memo"), remember: f.get("remember") === "on" || f.get("remember") === "1" });
+      await postCardTxn(s.cid, id, str(f, "code"), { ...taxChoice(f), memo: str(f, "memo"), remember: f.get("remember") === "on" || f.get("remember") === "1" });
       await audit(s, "カード明細から仕訳", str(f, "code"));
     } else if (how === "ignore") {
       await ignoreCardTxn(s.cid, id, str(f, "note"));

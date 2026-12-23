@@ -18,7 +18,7 @@ function Hidden({ s }: { s: Suggestion }) {
   if (s.kind === "invoice") return (<><input type="hidden" name="how" value="invoice" /><input type="hidden" name="invoiceId" value={s.invoiceId} /><input type="hidden" name="fee" value={s.fee} /><input type="hidden" name="rememberPayer" value="1" /></>);
   if (s.kind === "card") return (<><input type="hidden" name="how" value="card" /><input type="hidden" name="cardId" value={s.cardId} /><input type="hidden" name="payDate" value={s.payDate ? s.payDate.toISOString() : ""} /></>);
   if (s.kind === "journal") return (<><input type="hidden" name="how" value="journal" /><input type="hidden" name="journalId" value={s.journalId} /></>);
-  if (s.kind === "account") return (<><input type="hidden" name="how" value="account" /><input type="hidden" name="code" value={s.accountCode} /><input type="hidden" name="tax" value={s.taxIncluded ? "1" : ""} /><input type="hidden" name="remember" value="1" /></>);
+  if (s.kind === "account") return (<><input type="hidden" name="how" value="account" /><input type="hidden" name="code" value={s.accountCode} /><input type="hidden" name="tax" value={s.taxIncluded ? String(s.taxRate ?? 10) : ""} /><input type="hidden" name="remember" value="1" /></>);
   return <input type="hidden" name="how" value="ignore" />;
 }
 
@@ -50,7 +50,7 @@ export default async function BankPage({ searchParams }: { searchParams: SP }) {
     x.kind === "invoice" ? `${x.number}（${x.customerName}）に入金消込${x.fee ? `・手数料${x.fee.toLocaleString()}円` : ""}` :
     x.kind === "journal" ? `記帳済みの「${x.memo}」とひも付け` :
     x.kind === "card" ? `${x.cardName} のカード代金の引落し（未払金を支払）${x.payDate ? `・${ymd(x.payDate)}引落分 ${x.count}件 ${yen(x.total)}` : ""}` :
-    x.kind === "account" ? `${accName.get(x.accountCode) ?? x.accountCode} で仕訳${x.taxIncluded ? "（税込10%）" : ""}` : "仕訳しない";
+    x.kind === "account" ? `${accName.get(x.accountCode) ?? x.accountCode} で仕訳${x.taxIncluded ? `（税込${x.taxRate ?? 10}%）` : ""}` : "仕訳しない";
 
   return (
     <>
@@ -182,7 +182,7 @@ export default async function BankPage({ searchParams }: { searchParams: SP }) {
                           </select>
                         </label>
                         <label className="f">摘要<input name="memo" defaultValue={t.description} /></label>
-                        <label className="check small"><input type="checkbox" name="tax" />消費税10%を含む</label>
+                        <label className="f">消費税<select name="tax" defaultValue={""}><option value="">含まない・対象外</option><option value="10">10%を含む</option><option value="8">8%（軽減）を含む</option></select></label>
                         <label className="check small"><input type="checkbox" name="remember" defaultChecked />次から同じ摘要に提案する</label>
                         <button className="btn sm">仕訳する</button>
                       </form>

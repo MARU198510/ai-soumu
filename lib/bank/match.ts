@@ -2,14 +2,14 @@
 
 export type OpenInvoice = { id: string; number: string; customerId: string; customerName: string; payerName: string | null; rest: number; dueDate: Date };
 export type CashJournal = { id: string; date: Date; amount: number; memo: string }; // amount は現金預金の増減（入金プラス）
-export type Rule = { id?: string; keyword: string; direction: "in" | "out"; accountCode: string; taxIncluded: boolean; label?: string };
+export type Rule = { id?: string; keyword: string; direction: "in" | "out"; accountCode: string; taxIncluded: boolean; taxRate?: number; label?: string };
 export type Payee = { name: string; payeeName: string | null };
 export type Txn = { date: Date; amount: number; description: string };
 
 export type Suggestion =
   | { kind: "invoice"; invoiceId: string; number: string; customerId: string; customerName: string; amount: number; fee: number; sure: boolean; reason: string }
   | { kind: "journal"; journalId: string; memo: string; sure: boolean; reason: string }
-  | { kind: "account"; accountCode: string; taxIncluded: boolean; ruleId?: string; sure: boolean; reason: string }
+  | { kind: "account"; accountCode: string; taxIncluded: boolean; taxRate?: number; ruleId?: string; sure: boolean; reason: string }
   | { kind: "card"; cardId: string; cardName: string; payDate: Date | null; total: number; count: number; sure: boolean; reason: string }
   | { kind: "ignore"; sure: boolean; reason: string };
 
@@ -114,7 +114,7 @@ export function suggest(
   }
 
   const rule = ctx.rules.find((r) => r.direction === dir && r.keyword && d.includes(r.keyword)) ?? BUILTIN_RULES.find((r) => r.direction === dir && d.includes(r.keyword));
-  if (rule) out.push({ kind: "account", accountCode: rule.accountCode, taxIncluded: rule.taxIncluded, ruleId: rule.id, sure: !!rule.id, reason: rule.id ? "前回と同じ処理（覚えたルール）" : `よくある取引（${rule.label}）` });
+  if (rule) out.push({ kind: "account", accountCode: rule.accountCode, taxIncluded: rule.taxIncluded, taxRate: rule.taxRate, ruleId: rule.id, sure: !!rule.id, reason: rule.id ? "前回と同じ処理（覚えたルール）" : `よくある取引（${rule.label}）` });
 
   if (ATM.test(d)) out.push({ kind: "ignore", sure: false, reason: "ATMの入出金は現金と預金の間の移動なので、仕訳しません" });
 
@@ -122,7 +122,7 @@ export function suggest(
   return out.sort((a, b) => Number(b.sure) - Number(a.sure));
 }
 
-/** 税込金額を本体と消費税（10%）に分ける */
+/** 税込金額を本体と消費税に分ける */
 export function splitTax(gross: number, rate = 10) {
   const tax = Math.floor((gross * rate) / (100 + rate));
   return { net: gross - tax, tax };
