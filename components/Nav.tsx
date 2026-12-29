@@ -24,6 +24,7 @@ const I: Record<string, string> = {
   link: "M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1",
   bank: "M3 10l9-6 9 6M5 10v8M9.5 10v8M14.5 10v8M19 10v8M3 21h18",
   card: "M3 6h18v12H3zM3 10h18M7 15h4",
+  phone: "M7 2h10v20H7zM11 19h2M10 8h4M10 11h4",
   gear: "M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1",
 };
 
@@ -45,6 +46,7 @@ export const ADMIN_NAV: Item[] = [
   { href: "/accounting", label: "会計", icon: "book", group: "経理" },
   { href: "/bank", label: "銀行明細", icon: "bank", group: "経理" },
   { href: "/cards", label: "カード明細", icon: "card", group: "経理" },
+  { href: "/payments", label: "オンライン決済", icon: "phone", group: "経理" },
   { href: "/forecast", label: "売上・資金繰り予測", icon: "trend", group: "経理" },
   { href: "/hr", label: "人事・給与", icon: "badge", group: "人事" },
   { href: "/me", label: "自分の勤怠", icon: "clock", group: "人事" },

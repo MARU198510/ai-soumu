@@ -15,7 +15,8 @@
     "postinstall": "prisma generate",
     "vercel-build": "prisma migrate deploy && next build",
     "smaregi:mock": "node scripts/smaregi-mock.mjs",
-    "bank:mock": "node scripts/bank-mock.mjs"
+    "bank:mock": "node scripts/bank-mock.mjs",
+    "stripe:mock": "node scripts/stripe-mock.mjs"
   },
   "prisma": {
     "seed": "tsx prisma/seed.ts"
@@ -26,6 +27,7 @@
     "bcryptjs": "^3.0.3",
     "jose": "^6.3.1",
     "next": "^15.5.29",
+    "qrcode": "^1.5.4",
     "react": "19.2",
     "react-dom": "19.2",
     "server-only": "^0.0.1",
@@ -33,6 +35,7 @@
   },
   "devDependencies": {
     "@types/node": "^22.20.8",
+    "@types/qrcode": "^1.5.6",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "prisma": "^6.19.3",

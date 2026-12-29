@@ -162,50 +162,60 @@ export async function postStockCount(companyId: string, warehouseId: string, cou
 
 export type CartLine = { productId: string; qty: number; eatIn?: boolean };
 
-export async function completeSale(companyId: string, a: { warehouseId: string; cart: CartLine[]; method: "現金" | "カード" | "QR"; received: number; cashier: string; at?: Date }) {
-  const at = a.at ?? new Date();
-  return db.$transaction(async (tx) => {
-    const wh = await tx.warehouse.findFirst({ where: { id: a.warehouseId, companyId } });
-    if (!wh) throw new OpError("レジの倉庫（店舗）が見つかりません");
-    const cart = a.cart.filter((l) => l.qty > 0);
-    if (!cart.length) throw new OpError("商品を選んでください");
-    const prods = await tx.product.findMany({ where: { companyId, id: { in: cart.map((l) => l.productId) } } });
-    const lines = cart.map((l) => {
-      const p = prods.find((x) => x.id === l.productId);
-      if (!p || !Number.isInteger(l.qty)) throw new OpError("商品が見つかりません");
-      const taxRate = saleRate(p.taxRate, l.eatIn === true);
-      return { productId: p.id, name: p.name, qty: l.qty, unitPrice: taxIncluded(p.unitPrice, taxRate), unitCost: p.unitCost, taxRate, eatIn: taxRate !== p.taxRate };
-    });
-    const { byRate, ...t } = posTotals(lines);
-    const received = a.method === "現金" ? a.received : t.total;
-    if (received < t.total) throw new OpError(`お預かりが足りません（合計 ${t.total.toLocaleString()}円）`);
-    for (const l of lines) await adjustStock(tx, { productId: l.productId, warehouseId: wh.id, delta: -l.qty, kind: "レジ販売", at });
-    const number = await nextSeq(tx, companyId, "pos");
-    const sale = await tx.posSale.create({ data: { companyId, number, warehouseId: wh.id, soldAt: at, cashier: a.cashier, method: a.method, ...t, received, change: received - t.total, lines: { create: lines } } });
-    const cost = lines.reduce((s, l) => s + l.unitCost * l.qty, 0);
-    await postJournal(tx, companyId, {
-      date: at, memo: `レジ ${number}（${a.method}）`, source: "レジ", sourceRef: sale.id,
-      lines: [{ code: a.method === "現金" ? ACC.cash : ACC.ar, debit: t.total }, ...byRate.flatMap((r) => [{ code: ACC.sales, credit: r.net, taxRate: r.rate }, { code: ACC.taxReceived, credit: r.tax, taxRate: r.rate }])],
-    });
-    if (cost) await postJournal(tx, companyId, { date: at, memo: `レジ ${number} 売上原価`, source: "レジ", sourceRef: sale.id, lines: [{ code: ACC.cogs, debit: cost }, { code: ACC.inventory, credit: cost }] });
-    return sale;
+export type SaleLine = { productId: string; name: string; qty: number; unitPrice: number; unitCost: number; taxRate: number; eatIn: boolean };
+
+/** 会計の内容（その時点の値段・税率）を決める */
+export async function saleLines(tx: Tx, companyId: string, input: CartLine[]): Promise<SaleLine[]> {
+  const cart = input.filter((l) => l.qty > 0);
+  if (!cart.length) throw new OpError("商品を選んでください");
+  const prods = await tx.product.findMany({ where: { companyId, id: { in: cart.map((l) => l.productId) } } });
+  return cart.map((l) => {
+    const p = prods.find((x) => x.id === l.productId);
+    if (!p || !Number.isInteger(l.qty)) throw new OpError("商品が見つかりません");
+    const taxRate = saleRate(p.taxRate, l.eatIn === true);
+    return { productId: p.id, name: p.name, qty: l.qty, unitPrice: taxIncluded(p.unitPrice, taxRate), unitCost: p.unitCost, taxRate, eatIn: taxRate !== p.taxRate };
   });
 }
 
-/** 取消：在庫を戻し、逆仕訳 */
-export async function voidSale(companyId: string, saleId: string) {
-  return db.$transaction(async (tx) => {
-    await lockRow(tx, "PosSale", saleId);
-    const s = await tx.posSale.findFirst({ where: { id: saleId, companyId }, include: { lines: true } });
-    if (!s) throw new OpError("レシートが見つかりません");
-    if (s.voided) throw new OpError("すでに取り消されています");
-    for (const l of s.lines) await adjustStock(tx, { productId: l.productId, warehouseId: s.warehouseId, delta: l.qty, kind: "レジ取消", memo: s.number });
-    const cost = s.lines.reduce((a, l) => a + l.unitCost * l.qty, 0);
-    const now = new Date();
-    await postJournal(tx, companyId, { date: now, memo: `レジ ${s.number} 取消`, source: "レジ", sourceRef: s.id, lines: [...(splitByRate(s.lines, s.total, s.tax) ?? [{ rate: null, net: s.subtotal, tax: s.tax }]).flatMap((r) => [{ code: ACC.sales, debit: r.net, taxRate: r.rate }, { code: ACC.taxReceived, debit: r.tax, taxRate: r.rate }]), { code: s.method === "現金" ? ACC.cash : ACC.ar, credit: s.total }] });
-    if (cost) await postJournal(tx, companyId, { date: now, memo: `レジ ${s.number} 取消（原価）`, source: "レジ", sourceRef: s.id, lines: [{ code: ACC.inventory, debit: cost }, { code: ACC.cogs, credit: cost }] });
-    return tx.posSale.update({ where: { id: s.id }, data: { voided: true } });
+export async function completeSale(companyId: string, a: { warehouseId: string; cart: CartLine[]; method: "現金" | "カード" | "QR"; received: number; cashier: string; at?: Date }) {
+  return db.$transaction(async (tx) => postSale(tx, companyId, { ...a, lines: await saleLines(tx, companyId, a.cart) }));
+}
+
+/** 売上を記録する。paid はオンラインで支払い済みの会計（在庫の数が足りなくても記録し、代金は未収入金にする） */
+export async function postSale(tx: Tx, companyId: string, a: { warehouseId: string; lines: SaleLine[]; method: string; received: number; cashier: string; at?: Date; paid?: boolean }) {
+  const at = a.at ?? new Date();
+  const { lines } = a;
+  const wh = await tx.warehouse.findFirst({ where: { id: a.warehouseId, companyId } });
+  if (!wh) throw new OpError("レジの倉庫（店舗）が見つかりません");
+  const { byRate, ...t } = posTotals(lines);
+  const received = a.method === "現金" ? a.received : t.total;
+  if (received < t.total) throw new OpError(`お預かりが足りません（合計 ${t.total.toLocaleString()}円）`);
+  for (const l of lines) await adjustStock(tx, { productId: l.productId, warehouseId: wh.id, delta: -l.qty, kind: "レジ販売", at, allowNegative: a.paid });
+  const number = await nextSeq(tx, companyId, "pos");
+  const sale = await tx.posSale.create({ data: { companyId, number, warehouseId: wh.id, soldAt: at, cashier: a.cashier, method: a.method, ...t, received, change: received - t.total, lines: { create: lines } } });
+  const cost = lines.reduce((s, l) => s + l.unitCost * l.qty, 0);
+  await postJournal(tx, companyId, {
+    date: at, memo: `レジ ${number}（${a.method}）`, source: "レジ", sourceRef: sale.id,
+    lines: [{ code: a.paid ? ACC.gateway : a.method === "現金" ? ACC.cash : ACC.ar, debit: t.total }, ...byRate.flatMap((r) => [{ code: ACC.sales, credit: r.net, taxRate: r.rate }, { code: ACC.taxReceived, credit: r.tax, taxRate: r.rate }])],
   });
+  if (cost) await postJournal(tx, companyId, { date: at, memo: `レジ ${number} 売上原価`, source: "レジ", sourceRef: sale.id, lines: [{ code: ACC.cogs, debit: cost }, { code: ACC.inventory, credit: cost }] });
+  return sale;
+}
+
+/** 取消：在庫を戻し、逆仕訳 */
+export const voidSale = (companyId: string, saleId: string) => db.$transaction((tx) => voidSaleTx(tx, companyId, saleId));
+
+export async function voidSaleTx(tx: Tx, companyId: string, saleId: string, opts: { creditCode?: string; at?: Date } = {}) {
+  await lockRow(tx, "PosSale", saleId);
+  const s = await tx.posSale.findFirst({ where: { id: saleId, companyId }, include: { lines: true } });
+  if (!s) throw new OpError("レシートが見つかりません");
+  if (s.voided) throw new OpError("すでに取り消されています");
+  for (const l of s.lines) await adjustStock(tx, { productId: l.productId, warehouseId: s.warehouseId, delta: l.qty, kind: "レジ取消", memo: s.number });
+  const cost = s.lines.reduce((a, l) => a + l.unitCost * l.qty, 0);
+  const now = opts.at ?? new Date();
+  await postJournal(tx, companyId, { date: now, memo: `レジ ${s.number} 取消`, source: "レジ", sourceRef: s.id, lines: [...(splitByRate(s.lines, s.total, s.tax) ?? [{ rate: null, net: s.subtotal, tax: s.tax }]).flatMap((r) => [{ code: ACC.sales, debit: r.net, taxRate: r.rate }, { code: ACC.taxReceived, debit: r.tax, taxRate: r.rate }]), { code: opts.creditCode ?? (s.method === "現金" ? ACC.cash : ACC.ar), credit: s.total }] });
+  if (cost) await postJournal(tx, companyId, { date: now, memo: `レジ ${s.number} 取消（原価）`, source: "レジ", sourceRef: s.id, lines: [{ code: ACC.inventory, debit: cost }, { code: ACC.cogs, credit: cost }] });
+  return tx.posSale.update({ where: { id: s.id }, data: { voided: true } });
 }
 
 /** 在庫の最適化の提案数で、仕入先ごとに発注書の下書きを作る（発注中の商品は除く） */

@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { audit, requireAdmin } from "@/lib/auth";
 import { attempt, back, int, str } from "@/lib/action";
 import { confirmOrder, createOrder, issueInvoice, recordPayment } from "@/lib/ops";
+import { closeStaleQuietly } from "@/lib/pay/ops";
 import { parseYmd } from "@/lib/format";
 
 export async function newOrder(f: FormData) {
@@ -51,5 +52,6 @@ export async function pay(id: string, f: FormData) {
   return attempt(`/invoices/${id}`, "入金を登録しました。消込の仕訳を自動で作りました。", async () => {
     const inv = await recordPayment(s.cid, id, amount, date ? parseYmd(date) : new Date());
     await audit(s, `入金を登録 ${amount.toLocaleString()}円`, inv.number);
+    await closeStaleQuietly(s.cid);
   });
 }

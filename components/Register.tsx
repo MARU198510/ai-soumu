@@ -3,6 +3,8 @@ import { useEffect, useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { posTotals, saleRate } from "@/lib/tax";
+import { posPayStart, type PosPay } from "@/app/actions/payments";
+import { PosQrPay } from "@/components/PosQrPay";
 import { checkout, type SaleResult } from "@/app/actions/pos";
 
 type P = { id: string; code: string; name: string; price: number; priceIn: number; taxRate: number; stock: Record<string, number> };
@@ -10,7 +12,7 @@ type W = { id: string; name: string };
 const IN = "#in";
 const yen = (n: number) => "¥" + n.toLocaleString("ja-JP");
 
-export function Register({ products, warehouses }: { products: P[]; warehouses: W[] }) {
+export function Register({ products, warehouses, online }: { products: P[]; warehouses: W[]; online: boolean }) {
   const router = useRouter();
   const [wh, setWh] = useState(warehouses[0]?.id ?? "");
   useEffect(() => {
@@ -24,7 +26,8 @@ export function Register({ products, warehouses }: { products: P[]; warehouses: 
   // 同じ商品でも店内と持ち帰りは別の行にする。店内飲食の行のキーは「商品ID + IN」
   const [cart, setCart] = useState<Record<string, number>>({});
   const [eatIn, setEatIn] = useState(false);
-  const [method, setMethod] = useState<"現金" | "カード" | "QR">("現金");
+  const [method, setMethod] = useState<"現金" | "カード" | "QR" | "スマホ">("現金");
+  const [phone, setPhone] = useState<Extract<PosPay, { ok: true }> | null>(null);
   const [received, setReceived] = useState("");
   const [result, setResult] = useState<SaleResult | null>(null);
   const [pending, start] = useTransition();
@@ -53,11 +56,21 @@ export function Register({ products, warehouses }: { products: P[]; warehouses: 
 
   function pay() {
     start(async () => {
-      const r = await checkout({ warehouseId: wh, cart: lines.map((l) => ({ productId: l.p.id, qty: l.n, eatIn: l.inside })), method, received: rec });
+      const items = lines.map((l) => ({ productId: l.p.id, qty: l.n, eatIn: l.inside }));
+      if (method === "スマホ") {
+        setResult(null);
+        const p = await posPayStart({ warehouseId: wh, cart: items });
+        if (p.ok) setPhone(p); else setResult(p);
+        return;
+      }
+      const r = await checkout({ warehouseId: wh, cart: items, method, received: rec });
       setResult(r);
       if (r.ok) router.refresh();
     });
   }
+
+  if (phone)
+    return <PosQrPay start={phone} onCancel={(m) => { setPhone(null); if (m) setResult({ ok: false, error: m }); router.refresh(); }} onPaid={(p) => { setPhone(null); setResult({ ok: true, id: p.saleId!, number: p.number!, total: p.amount, change: 0 }); router.refresh(); }} />;
 
   if (result?.ok)
     return (
@@ -114,9 +127,10 @@ export function Register({ products, warehouses }: { products: P[]; warehouses: 
         )) : <p className="mut" style={{ margin: 0 }}>左の商品をタップしてください。</p>}
         <div className="total">合計（税込）<b>{yen(total)}</b></div>
         <div className="small mut" style={{ textAlign: "right", marginTop: -10 }}>{byRate.length ? byRate.map((r) => <div key={r.rate}>うち消費税（{r.rate}%{r.rate === 8 && "※軽減"}）{yen(r.tax)}</div>) : "うち消費税 ¥0"}</div>
-        <div className="seg" role="group" aria-label="支払い方法">
-          {(["現金", "カード", "QR"] as const).map((m) => <button key={m} className={method === m ? "on" : ""} onClick={() => setMethod(m)} aria-pressed={method === m}>{m === "QR" ? "QR決済" : m}</button>)}
+        <div className={online ? "seg two" : "seg"} role="group" aria-label="支払い方法">
+          {(["現金", "カード", "QR", ...(online ? (["スマホ"] as const) : [])] as const).map((m) => <button key={m} className={method === m ? "on" : ""} onClick={() => setMethod(m)} aria-pressed={method === m}>{m === "QR" ? "QR決済" : m === "スマホ" ? "スマホ決済" : m}</button>)}
         </div>
+        {method === "スマホ" && <p className="small mut" style={{ margin: 0 }}>お客さまが自分のスマホでQRコードを読み取り、カードなどで支払います。入金の確認も自動です。</p>}
         {method === "現金" && (
           <>
             <label className="f">お預かり<input value={received} onChange={(e) => setReceived(e.target.value.replace(/[^0-9]/g, ""))} inputMode="numeric" placeholder="0" /></label>
@@ -129,7 +143,7 @@ export function Register({ products, warehouses }: { products: P[]; warehouses: 
         )}
         {result && !result.ok && <div className="alert ng" role="alert" style={{ margin: 0 }}>{result.error}</div>}
         <button className="btn pri" style={{ minHeight: 60, fontSize: 20 }} disabled={!lines.length || pending || (method === "現金" && rec < total)} onClick={pay}>
-          {pending ? "処理中…" : "会計する"}
+          {pending ? "処理中…" : method === "スマホ" ? "QRコードを出す" : "会計する"}
         </button>
         {lines.length > 0 && <button className="btn" onClick={reset}>取り消してやり直す</button>}
       </aside>
