@@ -5,6 +5,7 @@ import { back, int, str, taxChoice } from "@/lib/action";
 import { OpError } from "@/lib/errors";
 import { ParseError, parseStatement, type Mapping } from "@/lib/bank/parse";
 import { applyAccount, applyCardPayment, applyInvoice, applyJournal, applySure, fillAccountInfo, ignoreTxn, importTxns, undoTxn } from "@/lib/bank/ops";
+import { closeStaleQuietly } from "@/lib/pay/ops";
 import { syncGmo } from "@/lib/bank/gmo";
 
 const P = "/bank";
@@ -48,6 +49,7 @@ export async function bankApply(f: FormData) {
     if (how === "invoice") {
       const inv = await applyInvoice(s.cid, id, str(f, "invoiceId"), { fee: Math.max(0, int(f, "fee") || 0), rememberPayer: f.get("rememberPayer") === "on" || f.get("rememberPayer") === "1" });
       await audit(s, "銀行入金の消込", inv.number);
+      await closeStaleQuietly(s.cid);
     } else if (how === "account") {
       await applyAccount(s.cid, id, str(f, "code"), { ...taxChoice(f), memo: str(f, "memo"), remember: f.get("remember") === "on" || f.get("remember") === "1" });
       await audit(s, "銀行明細から仕訳", str(f, "code"));
@@ -76,6 +78,7 @@ export async function bankApplySure() {
   const s = await requireAdmin();
   const r = await applySure(s.cid);
   await audit(s, "銀行明細をまとめて処理", `${r.n}件`);
+  await closeStaleQuietly(s.cid);
   back(P, r.errors.length ? { error: `${r.n} 件を処理しました。処理できなかったもの：${r.errors.slice(0, 3).join(" / ")}` } : { ok: r.n ? `${r.n} 件をまとめて処理しました` : "まとめて処理できる明細はありませんでした" });
 }
 

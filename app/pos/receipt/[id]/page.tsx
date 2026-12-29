@@ -14,6 +14,7 @@ export default async function Receipt({ params, searchParams }: { params: Promis
   const sp = await searchParams;
   const r = await db.posSale.findFirst({ where: { id, companyId: s.cid }, include: { lines: true, warehouse: true, company: true } });
   if (!r) notFound();
+  const online = await db.onlinePayment.findFirst({ where: { posSaleId: r.id, companyId: s.cid }, select: { refunded: true } });
   const rates = splitByRate(r.lines, r.total, r.tax);
   const reduced = r.lines.some((l) => l.taxRate === 8);
   return (
@@ -21,9 +22,9 @@ export default async function Receipt({ params, searchParams }: { params: Promis
       <div className="actions noprint" style={{ justifyContent: "center" }}>
         <Link className="btn pri" href="/pos">レジに戻る</Link>
         <PrintButton />
-        {s.role === "ADMIN" && !r.voided && r.source !== "スマレジ" && <form action={voidPosSale.bind(null, r.id)}><button className="btn danger">この会計を取り消す</button></form>}
+        {s.role === "ADMIN" && !r.voided && r.source !== "スマレジ" && !online && <form action={voidPosSale.bind(null, r.id)}><button className="btn danger">この会計を取り消す</button></form>}
       </div>
-      <div className="noprint" style={{ maxWidth: 480, margin: "0 auto", width: "100%" }}><Msg ok={one(sp.ok)} error={one(sp.error)} />{r.source === "スマレジ" && <p className="small mut" style={{ textAlign: "center" }}>スマレジから取り込んだ会計です。取り消しはスマレジ側で行うと、次の同期でこちらにも反映されます。</p>}</div>
+      <div className="noprint" style={{ maxWidth: 480, margin: "0 auto", width: "100%" }}><Msg ok={one(sp.ok)} error={one(sp.error)} />{r.source === "スマレジ" && <p className="small mut" style={{ textAlign: "center" }}>スマレジから取り込んだ会計です。取り消しはスマレジ側で行うと、次の同期でこちらにも反映されます。</p>}{online && !r.voided && <p className="small mut" style={{ textAlign: "center" }}>スマホ決済の会計です。{online.refunded > 0 && <b>一部返金 {yen(online.refunded)}。</b>}取り消すときは Stripe の管理画面で返金すると、この会計も自動で取り消されます。</p>}</div>
       <div className="receipt">
         <div style={{ textAlign: "center" }}><b style={{ fontSize: 18 }}>{r.company.name}</b><br />{r.warehouse.name}<br />{r.company.phone}{r.company.invoiceRegNo && <><br />登録番号 {r.company.invoiceRegNo}</>}</div>
         <h2 style={{ textAlign: "center", margin: "14px 0 6px" }}>{r.voided ? "取消済み" : "領収書"}</h2>

@@ -4,6 +4,7 @@ import type { Tx } from "./db";
 export const DEFAULT_ACCOUNTS: { code: string; name: string; type: AccountType }[] = [
   { code: "111", name: "現金預金", type: "ASSET" },
   { code: "131", name: "売掛金", type: "ASSET" },
+  { code: "135", name: "未収入金（オンライン決済）", type: "ASSET" },
   { code: "141", name: "商品", type: "ASSET" },
   { code: "151", name: "仮払消費税", type: "ASSET" },
   { code: "161", name: "有形固定資産", type: "ASSET" },
@@ -38,7 +39,7 @@ export const DEFAULT_ACCOUNTS: { code: string; name: string; type: AccountType }
 ];
 
 export const ACC = {
-  cash: "111", ar: "131", inventory: "141", taxPaid: "151", ap: "211", accrued: "221",
+  cash: "111", ar: "131", gateway: "135", inventory: "141", taxPaid: "151", ap: "211", accrued: "221",
   withheld: "231", taxReceived: "241", capital: "311", sales: "411", cogs: "511", salary: "611",
   shrinkage: "515", otherIncome: "421", fee: "661",
 } as const;

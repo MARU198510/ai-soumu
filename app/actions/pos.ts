@@ -24,6 +24,7 @@ export async function voidPosSale(id: string) {
   const s = await requireAdmin();
   const sale = await db.posSale.findFirst({ where: { id, companyId: s.cid }, select: { source: true } });
   if (sale?.source === "スマレジ") back(`/pos/receipt/${id}`, { error: "スマレジから取り込んだ会計は、スマレジ側で取り消してください。次の同期でこちらにも反映されます。" });
+  if (await db.onlinePayment.count({ where: { posSaleId: id, companyId: s.cid } })) back(`/pos/receipt/${id}`, { error: "スマホ決済の会計は、Stripe の管理画面で返金してください。返金すると、数分でこちらの会計も自動で取り消されます。" });
   try {
     const v = await voidSale(s.cid, id);
     await audit(s, "レジ会計を取り消し", v.number);

@@ -82,6 +82,9 @@ model Company {
   bankApi        BankApiLink?
   cards          CardAccount[]
   cardTxns       CardTxn[]
+  payGateway     PayGateway?
+  onlinePayments OnlinePayment[]
+  payTxns        PayTxn[]
 }
 
 model User {
@@ -768,4 +771,70 @@ model CardTxn {
   @@unique([cardId, dedupeKey])
   @@index([companyId, status, date])
   @@index([cardId, payDate])
+}
+
+/* ── オンライン決済（Stripe） ── */
+model PayGateway {
+  id         String    @id @default(cuid())
+  companyId  String    @unique
+  company    Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  livemode   Boolean // 本番のキーか、テスト用のキーか
+  startAt    DateTime  @default(now()) // これより前の Stripe の入出金は記帳しない
+  konbini    Boolean   @default(false) // 請求書でコンビニ払いを受け付ける
+  paypay     Boolean   @default(false) // レジで PayPay を受け付ける
+  lastSyncAt DateTime?
+  lastError  String?
+}
+
+enum OnlinePaymentStatus {
+  OPEN // 支払い待ち
+  WAITING // コンビニでの支払い待ち
+  PAID
+  REFUNDED
+  CLOSED // 支払い前に止めた・使えなくなった
+}
+
+model OnlinePayment {
+  id              String              @id @default(cuid())
+  companyId       String
+  company         Company             @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  kind            String // invoice | pos
+  invoiceId       String?
+  posSaleId       String?
+  linkId          String?             @unique // Stripe の支払いリンク
+  url             String?
+  amount          Int
+  livemode        Boolean
+  status          OnlinePaymentStatus @default(OPEN)
+  method          String? // カード / コンビニ / PayPay など
+  paymentIntentId String?             @unique
+  paidAt          DateTime?
+  closedAt        DateTime?
+  excess          Int                 @default(0) // 請求の残額を超えて受け取り、預り金にした分
+  refunded        Int                 @default(0)
+  cart            Json? // レジ：会計する内容（支払いが済んだら売上にする）
+  createdAt       DateTime            @default(now())
+
+  @@index([companyId, status])
+  @@index([invoiceId])
+}
+
+model PayTxn {
+  id        String   @id @default(cuid())
+  companyId String
+  company   Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  extId     String // Stripe の残高取引ID
+  type      String
+  sourceId  String?
+  amount    Int // 残高の増減（手数料を引く前）
+  fee       Int      @default(0)
+  feeTax    Int      @default(0) // 手数料のうち消費税
+  at        DateTime
+  status    String // POSTED 記帳済み | PENDING 着金待ち | REVIEW 要確認
+  paymentId String?
+  journalId String?
+  note      String?
+
+  @@unique([companyId, extId])
+  @@index([companyId, status, at])
 }

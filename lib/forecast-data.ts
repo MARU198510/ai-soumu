@@ -124,6 +124,9 @@ export async function buildForecast(cid: string, sc: Scenario = DEFAULT_SCENARIO
     const b = bucket(due);
     if (b >= 0) receivables[b] += left;
   }
+  // オンラインで支払い済みで、決済会社からの振込を待っているお金（数日で入金される）
+  const gw = await db.journalLine.aggregate({ _sum: { debit: true, credit: true }, where: { entry: { companyId: cid }, account: { code: ACC.gateway } } });
+  receivables[0] += Math.max(0, (gw._sum.debit ?? 0) - (gw._sum.credit ?? 0));
   const pipeline = zeros();
   let pipelineSubtotal = 0;
   const pipeAt = bucket(addDays(now, termDays + sc.delayDays));
