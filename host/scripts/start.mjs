@@ -52,10 +52,24 @@ if (mtime("prisma/schema.prisma") > mtime("node_modules/.prisma/client/schema.pr
 
 // 3. データベース（なければ作る）
 say("データベースを確認しています");
-const mig = run("npx", ["prisma", "migrate", "deploy"], true);
+let mig = run("npx", ["prisma", "migrate", "deploy"], true);
+if (!mig.ok && /permission denied to create database|データベースを作成する権限がありません/i.test(mig.out)) {
+  // 新しいデータベースを作れないPCでは、AI総務のデータベースの中に専用の区画（スキーマ soumu_host）を作って使う
+  const main = existsSync("../.env") ? readFileSync("../.env", "utf8").match(/^DATABASE_URL="?([^"\r\n]+)"?/m)?.[1] : null;
+  if (main && URL.canParse(main)) {
+    const u = new URL(main);
+    u.searchParams.set("schema", "soumu_host");
+    process.env.DATABASE_URL = process.env.DIRECT_URL = String(u);
+    mig = run("npx", ["prisma", "migrate", "deploy"], true);
+    if (mig.ok) {
+      writeFileSync(".env", readFileSync(".env", "utf8").replace(/^DATABASE_URL=.*$/m, () => `DATABASE_URL="${u}"`).replace(/^DIRECT_URL=.*$/m, () => `DIRECT_URL="${u}"`));
+      console.log("  AI総務のデータベースの中に、運営管理用の区画（soumu_host）を作りました");
+    }
+  }
+}
 if (!mig.ok) {
   console.error(mig.out.split("\n").filter((l) => /error|P\d{4}/i.test(l)).slice(0, 5).join("\n"));
-  fail(/P1001|Can't reach/i.test(mig.out) ? "データベース（PostgreSQL）に接続できません。PostgreSQL が起動しているか確認してください。" : "データベースの準備に失敗しました。host/.env の接続先と、上のメッセージを確認してください。");
+  fail(/P1001|Can't reach/i.test(mig.out) ? "データベース（PostgreSQL）に接続できません。PostgreSQL が起動しているか確認してください。" : /P1000|authentication failed/i.test(mig.out) ? "データベースのパスワードが違います。host フォルダの .env を消してから、もう一度起動してください（設定を作り直します。データは消えません）。" : "データベースの準備に失敗しました。host/.env の接続先と、上のメッセージを確認してください。");
 }
 console.log("  OK");
 
