@@ -1,6 +1,6 @@
 import "server-only";
 import { redirect } from "next/navigation";
-import { OpError } from "./errors";
+import { MAX_YEN, OpError } from "./errors";
 
 /** 処理結果をクエリで画面に返す（PRG パターン） */
 export function back(path: string, msg: { ok?: string; error?: string }): never {
@@ -23,7 +23,7 @@ export async function attempt(path: string, ok: string, fn: () => Promise<unknow
 export const str = (f: FormData, k: string) => String(f.get(k) ?? "").trim();
 export const int = (f: FormData, k: string) => {
   const n = Number(String(f.get(k) ?? "").replace(/[,，¥円\s]/g, ""));
-  return Number.isFinite(n) ? Math.round(n) : NaN;
+  return Math.abs(n) <= MAX_YEN ? Math.round(n) : NaN; // 大きすぎる値・数字でない値は NaN
 };
 
 /** 「消費税」の選択（空・10・8）を読む */

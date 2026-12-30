@@ -38,12 +38,13 @@ export async function createRelease(f: FormData) {
   });
 }
 
-export async function togglePublish(id: string) {
+export async function setPublished(id: string, publish: boolean) {
   const s = await requireAdmin();
   return attempt("/releases", "変更しました", async () => {
     const r = await db.release.findUniqueOrThrow({ where: { id }, omit: { file: true } });
-    await db.release.update({ where: { id }, data: { publishedAt: r.publishedAt ? null : new Date() } });
-    await audit(s, r.publishedAt ? "版の公開を取りやめ" : "版を公開", r.version);
+    if (!!r.publishedAt === publish) return; // 2度押し・別の画面で済んでいる
+    await db.release.update({ where: { id }, data: { publishedAt: publish ? new Date() : null } });
+    await audit(s, publish ? "版を公開" : "版の公開を取りやめ", r.version);
   });
 }
 
@@ -62,8 +63,8 @@ export async function createNotice(f: FormData) {
 export async function deleteNotice(id: string) {
   const s = await requireOp();
   return attempt("/notices", "お知らせを削除しました", async () => {
-    const n = await db.notice.delete({ where: { id } });
-    await audit(s, "お知らせを削除", n.title);
+    const n = await db.notice.findUnique({ where: { id } });
+    if (n && (await db.notice.deleteMany({ where: { id } })).count) await audit(s, "お知らせを削除", n.title);
   });
 }
 

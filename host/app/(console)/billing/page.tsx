@@ -1,7 +1,7 @@
 import Link from "next/link";
-import type { Prisma } from "@prisma/client";
 import { requireAdmin } from "@/lib/auth";
 import { db } from "@/lib/db";
+import { billWhere } from "@/lib/ops";
 import { addDays, parseYmd, todayStr, ymd, yen } from "@/lib/format";
 import { issueAll, makeBills } from "@/app/actions/bills";
 import { BillBadge, Msg, one, Top, type SP } from "@/components/ui";
@@ -13,10 +13,7 @@ export default async function Billing({ searchParams }: { searchParams: SP }) {
   const sp = await searchParams, f = one(sp.f), ym = /^\d{4}-\d{2}$/.test(one(sp.ym)) ? one(sp.ym) : "";
   // 月払いは前月末払いなので、翌月分を先に作る
   const next = ymd(addDays(parseYmd(`${todayStr().slice(0, 7)}-28`), 7)).slice(0, 7);
-  const where: Prisma.BillWhereInput = {
-    ...(ym ? { period: ym } : {}),
-    ...(f === "OVERDUE" ? { status: "ISSUED", dueDate: { lt: parseYmd(todayStr()) } } : f === "DRAFT" || f === "ISSUED" || f === "PAID" || f === "VOID" ? { status: f } : {}),
-  };
+  const where = billWhere(ym, f, parseYmd(todayStr()));
   const [bills, drafts] = await Promise.all([db.bill.findMany({ where, include: { tenant: { select: { name: true } } }, orderBy: { number: "desc" }, take: 500 }), ym ? db.bill.count({ where: { period: ym, status: "DRAFT" } }) : 0]);
   const live = bills.filter((b) => b.status !== "VOID");
   const q = new URLSearchParams({ ...(ym && { ym }), ...(f && { f }) }).toString();

@@ -4,7 +4,7 @@ import { requireAdmin } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { compareVersion } from "@/lib/license-token";
 import { ymd } from "@/lib/format";
-import { createRelease, togglePublish } from "@/app/actions/service";
+import { createRelease, setPublished } from "@/app/actions/service";
 import { Badge, Msg, one, Top, type SP } from "@/components/ui";
 
 export const metadata = { title: "版の配布" };
@@ -24,7 +24,7 @@ export default async function Releases({ searchParams }: { searchParams: SP }) {
         <thead><tr><th>版</th><th>変更点</th><th className="r">大きさ</th><th>状態</th><th></th></tr></thead>
         <tbody>{list.map((r) => <tr key={r.id}><td><b>{r.version}</b>{r.required && <> <Badge tone="ng">重要</Badge></>}</td><td className="pre">{r.notes || "-"}</td><td className="r">{Math.ceil(r.fileSize / 1024).toLocaleString()} KB</td>
           <td className="nw">{r.publishedAt ? <Badge tone="ok">公開中（{ymd(r.publishedAt)}）</Badge> : <Badge>未公開</Badge>}</td>
-          <td><div className="actions"><a className="btn sm" href={`/releases/${r.id}/file`}>ZIPを保存</a><form action={togglePublish.bind(null, r.id)}><button className={`btn sm ${r.publishedAt ? "" : "pri"}`}>{r.publishedAt ? "公開をやめる" : "公開する"}</button></form></div></td></tr>)}</tbody>
+          <td><div className="actions"><a className="btn sm" href={`/releases/${r.id}/file`}>ZIPを保存</a><form action={setPublished.bind(null, r.id, !r.publishedAt)}><button className={`btn sm ${r.publishedAt ? "" : "pri"}`}>{r.publishedAt ? "公開をやめる" : "公開する"}</button></form></div></td></tr>)}</tbody>
       </table>{!list.length && <div className="empty">まだ登録がありません。</div>}</div>
       <form action={createRelease} className="card form" style={{ maxWidth: 760 }}>
         <h2 style={{ margin: 0 }}>新しい版を登録</h2>

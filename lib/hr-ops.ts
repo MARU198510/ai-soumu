@@ -57,7 +57,8 @@ export async function grantDueLeave(companyId: string, today = new Date()) {
     for (let k = 0; ; k++) {
       const months = 6 + 12 * k;
       const on = new Date(e.hiredOn!.getTime());
-      const d = new Date(on.getTime() + 9 * 3600e3); d.setUTCMonth(d.getUTCMonth() + months);
+      const d = new Date(on.getTime() + 9 * 3600e3), day = d.getUTCDate(); d.setUTCMonth(d.getUTCMonth() + months);
+      if (d.getUTCDate() !== day) d.setUTCDate(1); // 応当日がない月（8月31日入社の2月など）は、月末で満了するので翌月1日
       const grantedOn = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()) - 9 * 3600e3);
       if (grantedOn > today) break;
       if (e.leaveGrants.some((g) => ymd(g.grantedOn) === ymd(grantedOn))) continue;

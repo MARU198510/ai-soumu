@@ -3,7 +3,7 @@ import { requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { hm, lastMonths, todayStr, ymd, yen } from "@/lib/format";
 import { calcMonthly, summarize } from "@/lib/payroll";
-import { companyPay, hmm } from "@/lib/hr-data";
+import { companyPay, hmm, openNightShift } from "@/lib/hr-data";
 import { leaveStatus } from "@/lib/hr-ops";
 import { clockIn, clockOut, requestLeave } from "@/app/actions/hr";
 import { Badge, Msg, one, Top, type SP } from "@/components/ui";
@@ -26,6 +26,7 @@ export default async function Me({ searchParams }: { searchParams: SP }) {
   if (!e) return (<><Top title="勤怠と給与" /><div className="card">このアカウントは従業員情報とつながっていません。会社の管理者に連絡してください。</div></>);
   const { cp } = await companyPay(s.cid);
   const t = e.attendances.find((a) => a.workDate === today);
+  const night = await openNightShift(e.id);
   const att = summarize(e.attendances);
   const p = calcMonthly(e, m, cp, att);
   const lv = leaveStatus(e.leaveGrants, e.leaveRequests.filter((r) => r.status === "承認"));
@@ -36,11 +37,11 @@ export default async function Me({ searchParams }: { searchParams: SP }) {
       <div className="grid">
         <section className="card" style={{ textAlign: "center" }}>
           <h2>今日（{today}）</h2>
-          <div className="big">{t?.clockOut ? "退勤済み" : t?.clockIn ? "勤務中" : "まだ出勤していません"}</div>
-          <p className="mut">出勤 {hm(t?.clockIn)}　／　退勤 {hm(t?.clockOut)}</p>
+          <div className="big">{t?.clockOut ? "退勤済み" : t?.clockIn ? "勤務中" : night ? "勤務中（昨日から）" : "まだ出勤していません"}</div>
+          <p className="mut">出勤 {hm((t?.clockIn ? t : night)?.clockIn)}　／　退勤 {hm(t?.clockOut)}</p>
           <div style={{ display: "flex", gap: 12, justifyContent: "center" }}>
             <form action={clockIn}><button className="btn pri" style={{ minHeight: 60, minWidth: 140, fontSize: 18 }} disabled={!!t?.clockIn}>出勤</button></form>
-            <form action={clockOut}><button className="btn" style={{ minHeight: 60, minWidth: 140, fontSize: 18 }} disabled={!t?.clockIn || !!t?.clockOut}>退勤</button></form>
+            <form action={clockOut}><button className="btn" style={{ minHeight: 60, minWidth: 140, fontSize: 18 }} disabled={!night && (!t?.clockIn || !!t?.clockOut)}>退勤</button></form>
           </div>
         </section>
         <section className="card">

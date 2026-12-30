@@ -2,7 +2,7 @@ import Link from "next/link";
 import { requireAdmin } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { lastMonths, todayStr, yen } from "@/lib/format";
-import { calcMonthly, overtimeAlert, summarize } from "@/lib/payroll";
+import { calcMonthly, employedIn, overtimeAlert, summarize } from "@/lib/payroll";
 import { companyPay, hmm } from "@/lib/hr-data";
 import { addEmployee, runPayroll } from "@/app/actions/hr";
 import { Badge, Msg, one, Top, type SP } from "@/components/ui";
@@ -19,7 +19,7 @@ export default async function HR({ searchParams }: { searchParams: SP }) {
     db.payrollRun.findMany({ where: { companyId: s.cid }, orderBy: { yearMonth: "desc" }, include: { payslips: { include: { employee: true } } }, take: 12 }),
   ]);
   const done = runs.some((r) => r.yearMonth === m);
-  const rows = emps.map((e) => { const a = summarize(e.attendances); return { e, a, p: calcMonthly(e, m, cp, a), alert: overtimeAlert(a.overtimeMin, a.holidayMin) }; });
+  const rows = emps.filter((e) => employedIn(e, m)).map((e) => { const a = summarize(e.attendances); return { e, a, p: calcMonthly(e, m, cp, a), alert: overtimeAlert(a.overtimeMin, a.holidayMin) }; });
   const alerts = rows.filter((r) => r.alert);
   return (
     <>
@@ -45,7 +45,7 @@ export default async function HR({ searchParams }: { searchParams: SP }) {
             })}
           </tbody>
         </table>
-        {!emps.length && <div className="empty">まだ従業員がいません。</div>}
+        {!rows.length && <div className="empty">まだ従業員がいません。</div>}
       </div>
       <p className="small mut">社会保険料は標準報酬月額×料率（50銭以下切り捨て）、源泉所得税は令和8年分の月額表（電子計算機の特例）で計算しています。時間外は1日8時間超、休日は日曜日の労働です。</p>
       <div className="grid" style={{ marginTop: 16 }}>

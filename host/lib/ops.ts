@@ -1,6 +1,6 @@
 import { Prisma } from "@prisma/client";
 import { db } from "./db";
-import { OpError } from "./errors";
+import { MAX_YEN, OpError } from "./errors";
 import { addDays } from "./format";
 import { billLines, billsIn, billTotals, buildPayload, dueDate, effective, periodTitle } from "./contract";
 import { signLicense } from "./license-sign";
@@ -60,6 +60,16 @@ export async function checkin(key: string, version: string, usage: UsageInput, t
   };
 }
 
+/** 請求書の一覧と CSV の絞り込み。無効にした請求書は period が空なので、内容（◯年◯月分）で探す */
+export function billWhere(ym: string, f: string, today: Date): Prisma.BillWhereInput {
+  const title = (c: "MONTHLY" | "YEARLY") => billTitle(c, ym);
+  return {
+    ...(ym ? { OR: [{ period: ym }, { status: "VOID", title: { in: [title("MONTHLY"), title("YEARLY")] } }] } : {}),
+    ...(f === "OVERDUE" ? { status: "ISSUED", dueDate: { lt: today } } : f === "DRAFT" || f === "ISSUED" || f === "PAID" || f === "VOID" ? { status: f } : {}),
+  };
+}
+const billTitle = (cycle: "MONTHLY" | "YEARLY", ym: string) => `AI総務 利用料 ${periodTitle(cycle, ym)}`;
+
 /** 指定した月分の請求書（下書き）をまとめて作る。作成済みの分は飛ばす */
 export async function generateBills(ym: string) {
   if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(ym)) throw new OpError("月を選んでください");
@@ -75,7 +85,7 @@ export async function generateBills(ym: string) {
       if (t.bills.length) { exists++; continue; }
       const { lines, missing } = billLines(t);
       if (missing.length) { unset.push(`${t.name}（${missing.join("・")}）`); continue; }
-      await tx.bill.create({ data: { number: await nextBillNo(tx), tenantId: t.id, period: ym, title: `AI総務 利用料 ${periodTitle(t.cycle, ym)}`, dueDate: dueDate(ym), ...billTotals(lines), lines: { create: lines.map((l, sort) => ({ ...l, sort })) } } });
+      await tx.bill.create({ data: { number: await nextBillNo(tx), tenantId: t.id, period: ym, title: billTitle(t.cycle, ym), dueDate: dueDate(ym), ...billTotals(lines), lines: { create: lines.map((l, sort) => ({ ...l, sort })) } } });
       made++;
     }
     return { made, exists, unset };
@@ -92,6 +102,7 @@ export async function saveBillLines(id: string, lines: { name: string; qty: numb
   if (!lines.length) throw new OpError("明細を1行以上入力してください");
   await db.$transaction(async (tx) => {
     const tot = billTotals(lines);
+    if (tot.total > MAX_YEN) throw new OpError("合計の金額が大きすぎます。数量と単価を確認してください");
     const r = await tx.bill.updateMany({ where: { id, status: "DRAFT" }, data: { ...tot, dueDate: due } });
     if (!r.count) throw new OpError("発行した請求書は変更できません");
     await tx.billLine.deleteMany({ where: { billId: id } });

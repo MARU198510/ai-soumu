@@ -62,7 +62,7 @@ export async function saveSetting(f: FormData) {
       where: { id: "main" },
       data: {
         companyName: str(f, "companyName"), address: str(f, "address"), phone: str(f, "phone"), email: str(f, "email"), invoiceRegNo: str(f, "invoiceRegNo"), bankInfo: str(f, "bankInfo"),
-        billPrefix: str(f, "billPrefix") || "AS-", publicUrl, trialDays: n("trialDays", "お試しの日数", 1, 365), trialAi: n("trialAi", "お試しのAI回数", 0, 100000), graceDays: n("graceDays", "通信できない日数", 7, 365),
+        billPrefix: str(f, "billPrefix") || "AS-", publicUrl, trialDays: n("trialDays", "お試しの日数", 1, 365), trialAi: n("trialAi", "お試しのAI回数", 0, 100000), graceDays: n("graceDays", "通信できない日数", 21, 365),
       },
     });
     await audit(s, "設定を変更");
@@ -80,12 +80,12 @@ export async function addOperator(f: FormData) {
   return { name, email, password: pw };
 }
 
-export async function toggleOperator(id: string) {
+export async function setOperatorActive(id: string, active: boolean) {
   const s = await requireAdmin();
   return attempt("/admin/operators", "変更しました", async () => {
     if (id === s.uid) throw new OpError("自分のアカウントは停止できません");
     const u = await db.operator.findUniqueOrThrow({ where: { id } });
-    await db.operator.update({ where: { id }, data: { active: !u.active } });
-    await audit(s, u.active ? "担当者を停止" : "担当者を再開", u.name);
+    await db.operator.update({ where: { id }, data: { active } });
+    if (u.active !== active) await audit(s, active ? "担当者を再開" : "担当者を停止", u.name);
   });
 }

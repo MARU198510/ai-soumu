@@ -1,7 +1,7 @@
 import { aiEnabled } from "@/lib/ai";
 import { requireAdmin } from "@/lib/auth";
 import { db } from "@/lib/db";
-import { ymd } from "@/lib/format";
+import { isPastDue, ymd } from "@/lib/format";
 import { Top } from "@/components/ui";
 import { MailDrafter } from "@/components/MailDrafter";
 
@@ -18,7 +18,7 @@ export default async function MailPage() {
     <>
       <Top title="メール文面の作成" lead="取引先へのメールの下書きをAIが作ります。請求書を選ぶと、金額や期限を正しく入れられます。" />
       <MailDrafter enabled={aiEnabled()} customers={customers}
-        invoices={invoices.map((i) => ({ number: i.number, customerId: i.customerId, total: i.total, unpaid: i.total - i.paid, issueDate: ymd(i.issueDate), dueDate: ymd(i.dueDate), overdue: i.dueDate < now }))} />
+        invoices={invoices.map((i) => ({ number: i.number, customerId: i.customerId, total: i.total, unpaid: i.total - i.paid, issueDate: ymd(i.issueDate), dueDate: ymd(i.dueDate), overdue: isPastDue(i.dueDate, now) }))} />
     </>
   );
 }
