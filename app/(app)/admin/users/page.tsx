@@ -1,8 +1,11 @@
 import { requireAdmin } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { hm, ymd } from "@/lib/format";
-import { issueAccount, setUserActive } from "@/app/actions/hr";
+import { issueAccount } from "@/app/actions/hr";
+import { setUserActive } from "@/app/actions/users";
 import { setPosAllowed } from "@/app/actions/pos";
+import { AdminForm } from "@/components/AdminForm";
+import { getLicense } from "@/lib/license";
 import { Badge, Msg, one, Top, type SP } from "@/components/ui";
 
 export const metadata = { title: "アカウント" };
@@ -14,9 +17,10 @@ export default async function Users({ searchParams }: { searchParams: SP }) {
     db.user.findMany({ where: { companyId: s.cid }, orderBy: [{ role: "asc" }, { createdAt: "asc" }] }),
     db.employee.findMany({ where: { companyId: s.cid, active: true, user: null }, orderBy: { code: "asc" } }),
   ]);
+  const max = (await getLicense()).data?.limits.admins ?? null, admins = users.filter((u) => u.role === "ADMIN" && u.active).length;
   return (
     <>
-      <Top title="アカウント" lead="会社アカウントはすべての機能を、従業員アカウントは自分の勤怠と給与だけを使えます。" />
+      <Top title="アカウント" lead="会社アカウント（管理者）はすべての機能を、従業員アカウントは自分の勤怠と給与だけを使えます。" />
       <Msg ok={one(sp.ok)} error={one(sp.error)} />
       <div className="tbl">
         <table>
@@ -35,6 +39,11 @@ export default async function Users({ searchParams }: { searchParams: SP }) {
           </tbody>
         </table>
       </div>
+      <section className="card" style={{ marginTop: 16, maxWidth: 720 }}>
+        <h2>管理者を追加（会社アカウント）</h2>
+        {max !== null && <p className="small mut" style={{ marginTop: 0 }}>今 {admins}名／ご契約のプランでは {max}名まで</p>}
+        <AdminForm />
+      </section>
       <section className="card" style={{ marginTop: 16, maxWidth: 720 }}>
         <h2>従業員アカウントを発行</h2>
         {emps.length ? (

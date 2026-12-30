@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { cache } from "react";
 import { headers } from "next/headers";
-import { db } from "./db";
+import { db, type Tx } from "./db";
 import { jstParts, ym as toYm, ymd } from "./format";
 import { featureOf, gate, judge, type License } from "./license-rules";
 import { compareVersion, readLicense } from "./license-token";
@@ -43,12 +43,13 @@ export function hiddenMenus(l: License, hrefs: string[]) {
   return hrefs.filter((h) => { const f = featureOf(h); return f && !l.data!.features.includes(f); });
 }
 
+const LIMIT_TEXT = { admins: (n: number) => `会社アカウントは${n}名`, employees: (n: number) => `従業員は${n}名`, warehouses: (n: number) => `倉庫・店舗は${n}か所` };
 /** 人数・倉庫の上限に達していれば、その説明を返す */
-export async function limitProblem(kind: "employees" | "warehouses") {
+export async function limitProblem(kind: keyof typeof LIMIT_TEXT, tx: Tx = db) {
   const max = (await getLicense()).data?.limits[kind];
   if (max == null) return null;
-  const n = kind === "employees" ? await db.employee.count({ where: { active: true } }) : await db.warehouse.count();
-  return n >= max ? `ご契約のプランでは${kind === "employees" ? `従業員は${max}名` : `倉庫・店舗は${max}か所`}までです` : null;
+  const n = kind === "admins" ? await tx.user.count({ where: { role: "ADMIN", active: true } }) : kind === "employees" ? await tx.employee.count({ where: { active: true } }) : await tx.warehouse.count();
+  return n >= max ? `ご契約のプランでは${LIMIT_TEXT[kind](max)}までです` : null;
 }
 
 export async function aiCount() {

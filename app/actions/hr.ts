@@ -72,16 +72,6 @@ export async function issueAccount(f: FormData) {
   back("/admin/users", { ok: `${e.name}さんのアカウントを発行しました。仮パスワード：${temp}（はじめてのログインで変更が求められます。この表示は一度だけです）` });
 }
 
-export async function setUserActive(id: string, active: boolean) {
-  const s = await requireAdmin();
-  if (id === s.uid) back("/admin/users", { error: "自分のアカウントは停止できません" });
-  const u = await db.user.findFirst({ where: { id, companyId: s.cid } });
-  if (!u) back("/admin/users", { error: "アカウントが見つかりません" });
-  await db.user.update({ where: { id }, data: { active } });
-  if (u.active !== active) await audit(s, active ? "アカウントを再開" : "アカウントを停止", u.name);
-  back("/admin/users", { ok: `${u.name}さんのアカウントを${active ? "再開" : "停止"}しました` });
-}
-
 /* ───── フェーズ3 ───── */
 
 const isYmd = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(parseYmd(s).getTime());
