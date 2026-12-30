@@ -2,7 +2,7 @@
 // どれも会社ID で必ず絞り込み、他社のデータには触れない。
 import { db } from "./db";
 import { balances } from "./ledger";
-import { lastMonths, monthStart, ymd } from "./format";
+import { isPastDue, lastMonths, monthStart, ymd } from "./format";
 
 const ymRe = /^(\d{4})-(\d{2})$/;
 function monthRange(from?: string, to?: string) {
@@ -60,7 +60,7 @@ export async function unpaidInvoices(cid: string) {
     totalUnpaid: list.reduce((a, i) => a + i.total - i.paid, 0),
     invoices: list.map((i) => ({
       number: i.number, customer: i.customer.name, issueDate: ymd(i.issueDate), dueDate: ymd(i.dueDate),
-      total: i.total, paid: i.paid, unpaid: i.total - i.paid, overdue: i.dueDate < now,
+      total: i.total, paid: i.paid, unpaid: i.total - i.paid, overdue: isPastDue(i.dueDate, now),
     })),
   };
 }

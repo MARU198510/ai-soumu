@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { requireAdmin } from "@/lib/auth";
 import { db } from "@/lib/db";
-import { hm, lastMonths, ymd, yen } from "@/lib/format";
+import { hm, isPastDue, lastMonths, ymd, yen } from "@/lib/format";
 import { Top } from "@/components/ui";
 import { buildForecast } from "@/lib/forecast-data";
 import { getLicense, hostInfo } from "@/lib/license";
@@ -32,7 +32,7 @@ export default async function Dashboard() {
   const host = (await getLicense()).state === "none" ? null : await hostInfo();
   const drafts = await db.invoice.count({ where: { companyId: cid, status: "DRAFT" } });
   const ar = open.reduce((a, i) => a + i.total - i.paid, 0);
-  const overdue = open.filter((i) => i.dueDate < now);
+  const overdue = open.filter((i) => isPastDue(i.dueDate, now));
   const low = products.filter((p) => p.stock <= p.reorderAt);
   const cur = sales[5], prev = sales[4];
   const diff = prev ? ((cur / prev - 1) * 100) : null;

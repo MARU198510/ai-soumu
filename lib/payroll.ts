@@ -10,14 +10,20 @@ export type Emp = {
 export type CompanyPay = { healthRate: number; empInsKind: string; scheduledHours: number };
 export type AttendanceDay = { workDate: string; clockIn: Date | null; clockOut: Date | null; breakMin: number };
 
-/** 満年齢（その月の末日時点）。介護保険は40歳以上65歳未満 */
+/** 満年齢（その月の末日時点）。法律上は誕生日の前日に年をとる（4月1日生まれは3月31日）。介護保険は40歳以上65歳未満 */
 export function ageAt(birth: Date, ym: string) {
   const [y, m] = ym.split("-").map(Number);
   const end = new Date(Date.UTC(y, m, 0));
-  const b = new Date(birth.getTime() + 9 * 3600e3);
+  const b = new Date(birth.getTime() + 9 * 3600e3 - 86400e3); // 誕生日の前日
   let age = end.getUTCFullYear() - b.getUTCFullYear();
-  if (end.getUTCMonth() < b.getUTCMonth() || (end.getUTCMonth() === b.getUTCMonth() && end.getUTCDate() < b.getUTCDate() - 1)) age--;
+  if (end.getUTCMonth() < b.getUTCMonth() || (end.getUTCMonth() === b.getUTCMonth() && end.getUTCDate() < b.getUTCDate())) age--;
   return age;
+}
+
+/** その月（YYYY-MM）に在籍しているか。翌月以降に入社する人と、前の月までに退職した人を給与から除く */
+export function employedIn(e: { hiredOn?: Date | null; leftOn?: Date | null }, ym: string) {
+  const m = (d: Date) => new Date(d.getTime() + 9 * 3600e3).toISOString().slice(0, 7);
+  return (!e.hiredOn || m(e.hiredOn) <= ym) && (!e.leftOn || m(e.leftOn) >= ym);
 }
 
 const minutesBetween = (a: Date, b: Date) => Math.max(0, Math.round((b.getTime() - a.getTime()) / 60000));

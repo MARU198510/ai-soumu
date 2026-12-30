@@ -1,13 +1,13 @@
 import { db, lockRow, type Tx } from "./db";
 import { ACC, postJournal } from "./accounts";
-import { addDays, calcTotals, ym } from "./format";
+import { addDays, calcTotals, isPastDue, ym } from "./format";
 import { taxOnNet } from "./tax";
-import { calcMonthly, summarize } from "./payroll";
+import { calcMonthly, employedIn, summarize } from "./payroll";
 import { EMP_INS, EMP_INS_BEFORE_2026_04 } from "./rates";
 
 const employerEmpIns = (ym: string, kind: string, wage: number) => Math.floor((wage * ((ym >= "2026-04" ? EMP_INS : EMP_INS_BEFORE_2026_04)[kind] ?? EMP_INS["一般"]).employer) / 1000);
 
-import { OpError } from "./errors";
+import { MAX_YEN, OpError } from "./errors";
 import { adjustStock, defaultWarehouse, movingAverage } from "./stock";
 export { OpError };
 
@@ -24,6 +24,8 @@ export async function createOrder(companyId: string, customerId: string, date: D
   return db.$transaction(async (tx) => {
     const products = await tx.product.findMany({ where: { companyId, id: { in: lines.map((l) => l.productId) } } });
     if (!lines.length) throw new OpError("明細を1行以上入力してください");
+    const total = calcTotals(lines.map((l) => { const p = products.find((x) => x.id === l.productId); return { qty: l.qty || 0, unitPrice: p?.unitPrice ?? 0, taxRate: p?.taxRate ?? 10 }; })).total;
+    if (total > MAX_YEN) throw new OpError("金額が大きすぎます。数量を確認してください");
     const number = await nextNumber(tx, companyId, "order");
     return tx.order.create({
       data: {
@@ -140,12 +142,15 @@ export async function receiveStock(companyId: string, productId: string, qty: nu
 
 /** 給与確定 → 明細作成・給与手当/預り金/現金預金、会社負担の法定福利費/未払金 */
 export async function confirmPayroll(companyId: string, yearMonth: string, payDate: Date) {
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(yearMonth)) throw new OpError("給与の月を選んでください");
   return db.$transaction(async (tx) => {
+    // 確定ボタンの2度押しで、2回目がエラー画面にならないようにする
+    await lockRow(tx, "Company", companyId);
     const exists = await tx.payrollRun.findUnique({ where: { companyId_yearMonth: { companyId, yearMonth } } });
     if (exists) throw new OpError(`${yearMonth} の給与はすでに確定しています`);
     const co = await tx.company.findUniqueOrThrow({ where: { id: companyId } });
     const cp = { healthRate: Number(co.healthRate), empInsKind: co.empInsKind, scheduledHours: co.scheduledHours };
-    const emps = await tx.employee.findMany({ where: { companyId, active: true }, include: { attendances: { where: { workDate: { startsWith: yearMonth } } } } });
+    const emps = (await tx.employee.findMany({ where: { companyId, active: true }, include: { attendances: { where: { workDate: { startsWith: yearMonth } } } } })).filter((e) => employedIn(e, yearMonth));
     if (!emps.length) throw new OpError("在籍中の従業員がいません");
     const run = await tx.payrollRun.create({ data: { companyId, yearMonth } });
     let gross = 0, ded = 0, employer = 0;
@@ -169,6 +174,6 @@ export async function confirmPayroll(companyId: string, yearMonth: string, payDa
 }
 
 export const invoiceDisplayStatus = (i: { status: string; dueDate: Date }, now = new Date()) =>
-  (i.status === "ISSUED" || i.status === "PARTIAL") && i.dueDate < now ? "OVERDUE" : i.status;
+  (i.status === "ISSUED" || i.status === "PARTIAL") && isPastDue(i.dueDate, now) ? "OVERDUE" : i.status;
 
 export { ym };

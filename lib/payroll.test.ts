@@ -1,8 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { calcMonthly, calcBonus, summarize, overtimeAlert, leaveDaysFor, ageAt } from "./payroll";
+import { calcMonthly, calcBonus, summarize, overtimeAlert, leaveDaysFor, ageAt, employedIn } from "./payroll";
 import { healthGrade, insRound, withholdingMonthly2026, annualTax, employmentIncome, basicDeduction } from "./rates";
-import { calcTotals } from "./format";
+import { calcTotals, isPastDue } from "./format";
 import { movingAverage } from "./stock";
 import { posTotals, taxIncluded } from "./inventory-ops";
 
@@ -83,4 +83,27 @@ test("レジは税込価格から内税を逆算", () => {
   assert.equal(taxIncluded(48000), 52800);
   const t = posTotals([{ qty: 1, unitPrice: 52800 }, { qty: 2, unitPrice: 1100 }]);
   assert.equal(t.tax, 5000);
+});
+
+test("年齢は誕生日の前日に上がる（1日生まれは前の月から介護保険の対象）", () => {
+  const b = (s: string) => new Date(s + "T00:00:00+09:00");
+  assert.equal(ageAt(b("1986-04-01"), "2026-03"), 40);
+  assert.equal(ageAt(b("1986-04-02"), "2026-03"), 39);
+  assert.equal(ageAt(b("1986-04-02"), "2026-04"), 40);
+  assert.equal(ageAt(b("1986-01-01"), "2025-12"), 40);
+  assert.equal(ageAt(b("1986-03-31"), "2026-03"), 40);
+});
+
+test("給与の対象は、その月に在籍している人だけ", () => {
+  const d = (s: string) => new Date(s + "T00:00:00+09:00");
+  assert.equal(employedIn({}, "2026-12"), true);
+  assert.equal(employedIn({ hiredOn: d("2027-01-01") }, "2026-12"), false);
+  assert.equal(employedIn({ leftOn: d("2026-12-01") }, "2026-12"), true);
+  assert.equal(employedIn({ leftOn: d("2026-11-30") }, "2026-12"), false);
+});
+
+test("請求の期限は、当日のうちは過ぎていない", () => {
+  const due = new Date("2026-12-30T09:00:00+09:00");
+  assert.equal(isPastDue(due, new Date("2026-12-30T23:59:00+09:00")), false);
+  assert.equal(isPastDue(due, new Date("2026-12-31T00:00:00+09:00")), true);
 });

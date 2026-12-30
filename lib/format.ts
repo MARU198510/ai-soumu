@@ -11,6 +11,8 @@ export const ym = (d: Date) => ymd(d).slice(0, 7);
 export const todayStr = () => ymd(new Date());
 /** "2026-12-11" を日本時間0時の Date に */
 export const parseYmd = (s: string) => new Date(s + "T00:00:00+09:00");
+/** 期日を過ぎたか。期日の当日はまだ過ぎていない */
+export const isPastDue = (due: Date, now = new Date()) => ymd(due) < ymd(now);
 export const addDays = (d: Date, n: number) => new Date(d.getTime() + n * 86400000);
 export function monthStart(y: number, m: number) { return new Date(`${y}-${pad(m)}-01T00:00:00+09:00`); }
 export function lastMonths(n: number, base = new Date()) {

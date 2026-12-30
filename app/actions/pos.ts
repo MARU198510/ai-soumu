@@ -35,11 +35,11 @@ export async function voidPosSale(id: string) {
   back(`/pos/receipt/${id}`, { ok: "取り消しました。在庫を戻し、売上の取消仕訳を作りました。" });
 }
 
-export async function togglePos(userId: string) {
+export async function setPosAllowed(userId: string, allow: boolean) {
   const s = await requireAdmin();
   const u = await db.user.findFirst({ where: { id: userId, companyId: s.cid } });
   if (!u) back("/admin/users", { error: "アカウントが見つかりません" });
-  await db.user.update({ where: { id: u.id }, data: { canUsePos: !u.canUsePos } });
-  await audit(s, u.canUsePos ? "レジの利用を解除" : "レジの利用を許可", u.name);
-  back("/admin/users", { ok: `${u.name}さんのレジ利用を${u.canUsePos ? "解除" : "許可"}しました` });
+  await db.user.update({ where: { id: u.id }, data: { canUsePos: allow } });
+  if (u.canUsePos !== allow) await audit(s, allow ? "レジの利用を許可" : "レジの利用を解除", u.name);
+  back("/admin/users", { ok: `${u.name}さんのレジ利用を${allow ? "許可" : "解除"}しました` });
 }

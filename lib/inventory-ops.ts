@@ -1,6 +1,6 @@
 import { db, lockRow, type Tx } from "./db";
 import { ACC, postJournal } from "./accounts";
-import { OpError } from "./errors";
+import { MAX_YEN, OpError } from "./errors";
 import { adjustStock, defaultWarehouse, movingAverage } from "./stock";
 import { addDays } from "./format";
 import { posTotals, saleRate, splitByRate, taxIncluded, taxOnNet } from "./tax";
@@ -22,6 +22,8 @@ export async function createPurchaseOrder(companyId: string, input: { supplierId
     const lines = input.lines.filter((l) => l.productId);
     if (!lines.length) throw new OpError("商品を1行以上入力してください");
     const prods = await tx.product.findMany({ where: { companyId, id: { in: lines.map((l) => l.productId) } } });
+    const total = taxOnNet(lines.map((l) => { const p = prods.find((x) => x.id === l.productId); return { amount: (l.qty || 0) * (l.unitCost && l.unitCost > 0 ? l.unitCost : p?.unitCost ?? 0), taxRate: p?.taxRate ?? 10 }; })).total;
+    if (total > MAX_YEN) throw new OpError("金額が大きすぎます。数量と単価を確認してください");
     const number = await nextSeq(tx, companyId, "po");
     return tx.purchaseOrder.create({
       data: {

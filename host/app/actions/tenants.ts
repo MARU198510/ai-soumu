@@ -53,7 +53,7 @@ export async function updateContract(id: string, f: FormData) {
     if (status === "TRIAL" && !trialEnd) throw new OpError("お試しの終了日を入力してください");
     if (status === "ACTIVE" && !billFrom) throw new OpError("課金の開始日を入力してください");
     const price = str(f, "priceOverride") === "" ? null : int(f, "priceOverride");
-    if (price !== null && !(price >= 0)) throw new OpError("個別の料金は0以上の数字にしてください");
+    if (price !== null && !(price >= 0 && price <= 100_000_000)) throw new OpError("個別の料金は0〜1億円の数字にしてください");
     const plan = await db.plan.findUnique({ where: { id: str(f, "planId") } });
     if (!plan) throw new OpError("プランを選んでください");
     const options = (await db.option.findMany()).flatMap((o) => {

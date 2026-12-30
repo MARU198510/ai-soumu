@@ -2,7 +2,7 @@
 import { db } from "./db";
 import { ACC } from "./accounts";
 import { taxOnNet } from "./tax";
-import { addDays, calcTotals, jstParts, lastMonths, monthStart } from "./format";
+import { addDays, calcTotals, isPastDue, jstParts, lastMonths, monthStart } from "./format";
 import { bankBalance } from "./bank/ops";
 import { avgDays, cashAlerts, cashPlan, forecastSales, type CashRow, type SalesForecast } from "./forecast";
 
@@ -120,7 +120,7 @@ export async function buildForecast(cid: string, sc: Scenario = DEFAULT_SCENARIO
   for (const i of openInv) {
     const due = addDays(i.dueDate, sc.delayDays);
     const left = i.total - i.paid;
-    if (i.dueDate < now) overdue += left;
+    if (isPastDue(i.dueDate, now)) overdue += left;
     const b = bucket(due);
     if (b >= 0) receivables[b] += left;
   }

@@ -5,6 +5,7 @@ import { limitProblem } from "@/lib/license";
 import { audit, hashPassword, requireAdmin, requireUser } from "@/lib/auth";
 import { attempt, back, int, str } from "@/lib/action";
 import { confirmPayroll } from "@/lib/ops";
+import { openNightShift } from "@/lib/hr-data";
 import { confirmBonus, computeYearEnd, grantDueLeave } from "@/lib/hr-ops";
 import { KENPO_RATES_2026 } from "@/lib/rates";
 
@@ -50,8 +51,7 @@ export async function clockIn() {
 
 export async function clockOut() {
   const { s, eid } = await myEmployee();
-  const workDate = todayStr();
-  const ex = await db.attendance.findUnique({ where: { employeeId_workDate: { employeeId: eid, workDate } } });
+  const ex = (await openNightShift(eid)) ?? (await db.attendance.findUnique({ where: { employeeId_workDate: { employeeId: eid, workDate: todayStr() } } }));
   if (!ex?.clockIn) back("/me", { error: "先に出勤を記録してください" });
   if (ex.clockOut) back("/me", { error: "今日はもう退勤しています" });
   await db.attendance.update({ where: { id: ex.id }, data: { clockOut: new Date() } });
@@ -72,20 +72,25 @@ export async function issueAccount(f: FormData) {
   back("/admin/users", { ok: `${e.name}さんのアカウントを発行しました。仮パスワード：${temp}（はじめてのログインで変更が求められます。この表示は一度だけです）` });
 }
 
-export async function toggleUser(id: string) {
+export async function setUserActive(id: string, active: boolean) {
   const s = await requireAdmin();
   if (id === s.uid) back("/admin/users", { error: "自分のアカウントは停止できません" });
   const u = await db.user.findFirst({ where: { id, companyId: s.cid } });
   if (!u) back("/admin/users", { error: "アカウントが見つかりません" });
-  await db.user.update({ where: { id }, data: { active: !u.active } });
-  await audit(s, u.active ? "アカウントを停止" : "アカウントを再開", u.name);
-  back("/admin/users", { ok: `${u.name}さんのアカウントを${u.active ? "停止" : "再開"}しました` });
+  await db.user.update({ where: { id }, data: { active } });
+  if (u.active !== active) await audit(s, active ? "アカウントを再開" : "アカウントを停止", u.name);
+  back("/admin/users", { ok: `${u.name}さんのアカウントを${active ? "再開" : "停止"}しました` });
 }
 
 /* ───── フェーズ3 ───── */
 
 const isYmd = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(parseYmd(s).getTime());
 const optDate = (f: FormData, k: string) => (str(f, k) ? parseYmd(str(f, k)) : null);
+/** 同じ日の申請・承認済みと合わせて1日を超えるか */
+async function leaveTaken(employeeId: string, date: string, days: number) {
+  const r = await db.leaveRequest.aggregate({ _sum: { days: true }, where: { employeeId, date, status: { not: "却下" } } });
+  return (r._sum.days ?? 0) + days > 1;
+}
 const nz = (n: number) => (Number.isFinite(n) && n >= 0 ? n : 0);
 
 export async function updateEmployee(id: string, f: FormData) {
@@ -136,6 +141,7 @@ export async function requestLeave(f: FormData) {
   const { s, eid } = await myEmployee();
   const date = str(f, "date"), days = Number(str(f, "days") || 1);
   if (!isYmd(date) || ![0.5, 1].includes(days)) back("/me", { error: "日付と日数を選んでください" });
+  if (await leaveTaken(eid, date, days)) back("/me", { error: `${date} はすでに申請しています` });
   await db.leaveRequest.create({ data: { employeeId: eid, date, days, reason: str(f, "reason") || null } });
   await audit(s, `有給休暇を申請（${date}・${days}日）`);
   back("/me", { ok: "有給休暇を申請しました。承認されると残日数に反映されます。" });
@@ -156,6 +162,7 @@ export async function addLeaveForEmployee(f: FormData) {
   const e = await db.employee.findFirst({ where: { id: employeeId, companyId: s.cid } });
   if (!e || !isYmd(date)) back("/hr/leave", { error: "従業員と日付を選んでください" });
   if (![0.5, 1].includes(days)) back("/hr/leave", { error: "日数は 1日 か 半日 を選んでください" });
+  if (await leaveTaken(employeeId, date, days)) back("/hr/leave", { error: `${e.name}さんの ${date} の有給休暇はすでに登録・申請されています` });
   await db.leaveRequest.create({ data: { employeeId, date, days, status: "承認", reason: str(f, "reason") || "会社が時季指定" } });
   await audit(s, `有給休暇を登録（${date}）`, e.name);
   back("/hr/leave", { ok: `${e.name}さんの有給休暇を登録しました` });

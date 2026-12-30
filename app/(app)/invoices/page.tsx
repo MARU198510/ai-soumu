@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { requireAdmin } from "@/lib/auth";
 import { db } from "@/lib/db";
-import { ymd, yen } from "@/lib/format";
+import { parseYmd, todayStr, ymd, yen } from "@/lib/format";
 import { invoiceDisplayStatus } from "@/lib/ops";
 import { one, Status, Top, type SP } from "@/components/ui";
 
@@ -17,7 +17,7 @@ export default async function Invoices({ searchParams }: { searchParams: SP }) {
     f === "DRAFT" ? { status: "DRAFT" as const } :
     f === "PAID" ? { status: "PAID" as const } :
     f === "UNPAID" ? { status: { in: ["ISSUED" as const, "PARTIAL" as const] } } :
-    f === "OVERDUE" ? { status: { in: ["ISSUED" as const, "PARTIAL" as const] }, dueDate: { lt: now } } : {};
+    f === "OVERDUE" ? { status: { in: ["ISSUED" as const, "PARTIAL" as const] }, dueDate: { lt: parseYmd(todayStr()) } } : {};
   const list = await db.invoice.findMany({ where: { companyId: s.cid, ...where }, include: { customer: true }, orderBy: [{ issueDate: "desc" }, { number: "desc" }], take: 300 });
   const sum = list.reduce((a, i) => a + i.total - i.paid, 0);
   return (

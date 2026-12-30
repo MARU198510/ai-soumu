@@ -27,7 +27,7 @@ export default async function Settings({ searchParams }: { searchParams: SP }) {
         <label className="f">振込先<input name="bankInfo" defaultValue={c.bankInfo} /></label>
         <h2 style={{ margin: "8px 0 0" }}>お客さまのAI総務との通信</h2>
         <label className="f">このシステムのURL<small>お客さまのPCからインターネットで開ける https:// のURL。空欄なら通信せず、期限つきのライセンスキーだけで運用します</small><input name="publicUrl" placeholder="https://" defaultValue={c.publicUrl} /></label>
-        <label className="f" style={{ maxWidth: 420 }}>通信できないときに使い続けられる日数<input name="graceDays" type="number" min={7} max={365} defaultValue={c.graceDays} /></label>
+        <label className="f" style={{ maxWidth: 420 }}>通信できないときに使い続けられる日数<input name="graceDays" type="number" min={21} max={365} defaultValue={c.graceDays} /></label>
         <h2 style={{ margin: "8px 0 0" }}>お試し</h2>
         <div className="cols">
           <label className="f">日数<input name="trialDays" type="number" min={1} max={365} defaultValue={c.trialDays} /></label>
