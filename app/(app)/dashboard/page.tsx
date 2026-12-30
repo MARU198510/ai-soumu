@@ -4,6 +4,7 @@ import { db } from "@/lib/db";
 import { hm, lastMonths, ymd, yen } from "@/lib/format";
 import { Top } from "@/components/ui";
 import { buildForecast } from "@/lib/forecast-data";
+import { getLicense, hostInfo } from "@/lib/license";
 
 export const metadata = { title: "ホーム" };
 
@@ -28,6 +29,7 @@ export default async function Dashboard() {
     db.auditLog.findMany({ where: { companyId: cid }, orderBy: { createdAt: "desc" }, take: 8 }),
   ]);
   const fc = await buildForecast(cid);
+  const host = (await getLicense()).state === "none" ? null : await hostInfo();
   const drafts = await db.invoice.count({ where: { companyId: cid, status: "DRAFT" } });
   const ar = open.reduce((a, i) => a + i.total - i.paid, 0);
   const overdue = open.filter((i) => i.dueDate < now);
@@ -44,6 +46,13 @@ export default async function Dashboard() {
         <Link className="btn" href="/customers/new">顧客を追加</Link>
         <Link className="btn" href="/ai">AIに聞く</Link>
       </Top>
+      {host && (host.update || host.notices.length > 0) && <section className="card" style={{ marginBottom: 16 }}>
+        <h2>運営からのお知らせ</h2>
+        <ul className="list">
+          {host.update && <li><span>新しい版 {host.update.version} があります</span><Link className="nw" href="/license">開く</Link></li>}
+          {host.notices.slice(0, 3).map((n) => <li key={n.id}><span>{n.important && <b className="down">重要 </b>}{n.title}</span><Link className="nw" href="/license">読む</Link></li>)}
+        </ul>
+      </section>}
       <div className="kpis">
         <div className="kpi"><div className="l">今月の売上（税抜）</div><div className="v">{yen(cur)}</div>
           <div className="s">{diff === null ? "前月の実績なし" : <>前月比 <b className={diff >= 0 ? "up" : "down"}>{diff >= 0 ? "+" : ""}{diff.toFixed(1)}%</b>（{yen(prev)}）</>}</div></div>

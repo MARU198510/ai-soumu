@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import bcrypt from "bcryptjs";
 import { COOKIE, signSession, verifySession, type Session } from "./session";
 import { db } from "./db";
+import { licenseGate } from "./license";
 
 export async function getSession() {
   const c = await cookies();
@@ -19,6 +20,8 @@ export async function requireUser(): Promise<Session> {
   const s = await getSession();
   if (!s) redirect("/login");
   if (s.mcp) redirect("/change-password");
+  const ng = await licenseGate();
+  if (ng) redirect(`${s.role === "ADMIN" ? "/license" : "/me"}?error=${encodeURIComponent(ng)}`);
   return s;
 }
 

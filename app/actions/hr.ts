@@ -1,6 +1,7 @@
 "use server";
 import crypto from "node:crypto";
 import { db } from "@/lib/db";
+import { limitProblem } from "@/lib/license";
 import { audit, hashPassword, requireAdmin, requireUser } from "@/lib/auth";
 import { attempt, back, int, str } from "@/lib/action";
 import { confirmPayroll } from "@/lib/ops";
@@ -14,6 +15,8 @@ export async function addEmployee(f: FormData) {
   const code = str(f, "code"), name = str(f, "name"), baseSalary = int(f, "baseSalary"), commute = int(f, "commute");
   if (!code || !name || !(baseSalary > 0)) back("/hr", { error: "社員番号・氏名・基本給を入力してください" });
   if (await db.employee.findUnique({ where: { companyId_code: { companyId: s.cid, code } } })) back("/hr", { error: `社員番号 ${code} はすでに使われています` });
+  const over = await limitProblem("employees");
+  if (over) back("/hr", { error: over });
   await db.employee.create({ data: { companyId: s.cid, code, name, department: str(f, "department") || null, baseSalary, commute: commute >= 0 ? commute : 0, hiredOn: str(f, "hiredOn") ? parseYmd(str(f, "hiredOn")) : null } });
   await audit(s, "従業員を追加", name);
   back("/hr", { ok: `${name}さんを追加しました。ログイン用のアカウントは「アカウント」画面で発行できます。` });

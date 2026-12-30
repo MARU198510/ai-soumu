@@ -36,6 +36,27 @@ enum AccountType {
   EXPENSE
 }
 
+/// ライセンスの最新の状態（1行だけ）。運営から受け取った内容を覚えておく
+model LicenseState {
+  id        String    @id @default("main")
+  key       String?
+  checkedAt DateTime? // 最後に確認できた日時
+  lastError String?
+  latest    Json?
+  notices   Json?
+  contact   Json?
+}
+
+/// AI の月ごとの利用回数
+model AiUsage {
+  companyId String
+  company   Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  ym        String // YYYY-MM
+  count     Int     @default(0)
+
+  @@id([companyId, ym])
+}
+
 model Company {
   id             String   @id @default(cuid())
   name           String
@@ -85,6 +106,7 @@ model Company {
   payGateway     PayGateway?
   onlinePayments OnlinePayment[]
   payTxns        PayTxn[]
+  aiUsages       AiUsage[]
 }
 
 model User {

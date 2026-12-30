@@ -1,0 +1,256 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+enum OpRole {
+  ADMIN
+  STAFF
+}
+
+enum TenantStatus {
+  TRIAL
+  ACTIVE
+  SUSPENDED
+}
+
+enum Cycle {
+  MONTHLY
+  YEARLY
+}
+
+enum BillStatus {
+  DRAFT
+  ISSUED
+  PAID
+  VOID
+}
+
+enum TicketStatus {
+  OPEN
+  DOING
+  DONE
+}
+
+/// 運営側の担当者
+model Operator {
+  id                 String    @id @default(cuid())
+  email              String    @unique
+  name               String
+  passwordHash       String
+  role               OpRole    @default(STAFF)
+  active             Boolean   @default(true)
+  mustChangePassword Boolean   @default(false)
+  failedCount        Int       @default(0)
+  lockedUntil        DateTime?
+  lastLoginAt        DateTime?
+  createdAt          DateTime  @default(now())
+}
+
+/// 運営会社の情報とライセンスの署名鍵（1行だけ）
+model Setting {
+  id           String @id @default("main")
+  companyName  String @default("")
+  address      String @default("")
+  phone        String @default("")
+  email        String @default("")
+  invoiceRegNo String @default("")
+  bankInfo     String @default("")
+  billPrefix   String @default("AS-")
+  billSeq      Int    @default(0)
+  tenantSeq    Int    @default(0)
+  publicUrl    String @default("") // お客さまのAI総務から見えるこのシステムのURL
+  trialDays    Int    @default(30)
+  trialAi      Int    @default(50)
+  graceDays    Int    @default(45) // 通信できないときに使い続けられる日数
+  publicKey    String
+  privateKey   String
+}
+
+model Plan {
+  id            String   @id @default(cuid())
+  code          String   @unique
+  name          String
+  sort          Int      @default(0)
+  target        String   @default("")
+  priceMonthly  Int? // 税抜。null は未設定
+  priceYearly   Int?
+  maxAdmins     Int? // null は制限なし
+  maxEmployees  Int?
+  maxWarehouses Int?
+  aiMonthly     Int      @default(0)
+  features      String[]
+  support       String   @default("")
+  tenants       Tenant[]
+  notices       Notice[]
+}
+
+model Option {
+  id           String         @id @default(cuid())
+  code         String         @unique
+  name         String
+  sort         Int            @default(0)
+  priceMonthly Int?
+  priceYearly  Int?
+  feature      String? // 使えるようになる機能
+  addAi        Int            @default(0)
+  addAdmins    Int            @default(0)
+  addEmployees Int            @default(0)
+  tenants      TenantOption[]
+}
+
+/// 契約企業
+model Tenant {
+  id            String         @id @default(cuid())
+  code          String         @unique
+  name          String
+  contactName   String         @default("")
+  email         String         @default("")
+  phone         String         @default("")
+  address       String         @default("")
+  memo          String         @default("")
+  createdAt     DateTime       @default(now())
+  // 契約
+  status        TenantStatus   @default(TRIAL)
+  planId        String
+  plan          Plan           @relation(fields: [planId], references: [id])
+  cycle         Cycle          @default(MONTHLY)
+  trialEnd      DateTime?
+  billFrom      DateTime? // 課金の開始日
+  endDate       DateTime? // 解約日（この日まで使える）
+  priceOverride Int? // 個別の基本料金（1回の請求あたり・税抜）
+  options       TenantOption[]
+  // ライセンス
+  licVersion    Int            @default(0)
+  licKey        String?
+  licIssuedAt   DateTime?
+  licExpiresAt  DateTime?
+  lastSeenAt    DateTime?
+  appVersion    String?
+  usages        Usage[]
+  bills         Bill[]
+  notices       Notice[]
+  tickets       Ticket[]
+}
+
+model TenantOption {
+  tenantId String
+  optionId String
+  qty      Int    @default(1)
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  option   Option @relation(fields: [optionId], references: [id])
+
+  @@id([tenantId, optionId])
+}
+
+/// 利用状況（1日1行。件数だけで、取引の中身は受け取らない）
+model Usage {
+  id         String   @id @default(cuid())
+  tenantId   String
+  tenant     Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  date       String // YYYY-MM-DD
+  admins     Int      @default(0)
+  employees  Int      @default(0)
+  warehouses Int      @default(0)
+  customers  Int      @default(0)
+  invoices   Int      @default(0) // 今月の請求書
+  posSales   Int      @default(0) // 今月のレジ会計
+  aiCalls    Int      @default(0) // 今月のAI利用回数
+  updatedAt  DateTime @updatedAt
+
+  @@unique([tenantId, date])
+}
+
+model Bill {
+  id        String     @id @default(cuid())
+  number    String     @unique
+  tenantId  String
+  tenant    Tenant     @relation(fields: [tenantId], references: [id])
+  period    String? // YYYY-MM。無効にすると空にして、作り直せるようにする
+  title     String
+  status    BillStatus @default(DRAFT)
+  issueDate DateTime?
+  dueDate   DateTime
+  paidAt    DateTime?
+  subtotal  Int        @default(0)
+  tax       Int        @default(0)
+  total     Int        @default(0)
+  lines     BillLine[]
+  createdAt DateTime   @default(now())
+
+  @@unique([tenantId, period])
+}
+
+model BillLine {
+  id        String @id @default(cuid())
+  billId    String
+  bill      Bill   @relation(fields: [billId], references: [id], onDelete: Cascade)
+  sort      Int    @default(0)
+  name      String
+  qty       Int    @default(1)
+  unitPrice Int
+}
+
+/// AI総務の版
+model Release {
+  id          String    @id @default(cuid())
+  version     String    @unique
+  notes       String    @default("")
+  required    Boolean   @default(false)
+  publishedAt DateTime?
+  fileName    String
+  fileSize    Int
+  sha256      String
+  file        Bytes
+  createdAt   DateTime  @default(now())
+}
+
+model Notice {
+  id        String    @id @default(cuid())
+  title     String
+  body      String
+  important Boolean   @default(false)
+  planId    String?
+  plan      Plan?     @relation(fields: [planId], references: [id])
+  tenantId  String?
+  tenant    Tenant?   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  from      DateTime
+  to        DateTime?
+  createdAt DateTime  @default(now())
+}
+
+model Ticket {
+  id        String       @id @default(cuid())
+  tenantId  String
+  tenant    Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  channel   String
+  title     String
+  status    TicketStatus @default(OPEN)
+  notes     TicketNote[]
+  createdAt DateTime     @default(now())
+  updatedAt DateTime     @updatedAt
+}
+
+model TicketNote {
+  id        String   @id @default(cuid())
+  ticketId  String
+  ticket    Ticket   @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  author    String
+  body      String
+  createdAt DateTime @default(now())
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  userName  String
+  action    String
+  target    String?
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+}
