@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { aiErrorMessage, OCR_TYPES, readInvoiceFile } from "@/lib/ai";
 import { aiGuard } from "@/lib/ai-guard";
+import { countAi } from "@/lib/license";
 import { audit } from "@/lib/auth";
 
 export const maxDuration = 120;
@@ -16,6 +17,7 @@ export async function POST(req: Request) {
   if (!type) return NextResponse.json({ error: "画像（PNG・JPEG・WebP）かPDFを選んでください。" }, { status: 400 });
   try {
     const r = await readInvoiceFile(Buffer.from(await f.arrayBuffer()), type);
+    await countAi(g.s.cid);
     await audit(g.s, "AIで請求書を読み取り", r.vendor);
     return NextResponse.json(r);
   } catch (e) {

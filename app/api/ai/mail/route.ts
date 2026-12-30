@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { aiErrorMessage, draftEmail } from "@/lib/ai";
 import { aiGuard } from "@/lib/ai-guard";
+import { countAi } from "@/lib/license";
 import { db } from "@/lib/db";
 
 export const maxDuration = 60;
@@ -17,6 +18,7 @@ export async function POST(req: Request) {
       purpose: s("purpose", 200), tone: s("tone", 50) || "丁寧", company: co?.name ?? "", sender: g.s.name,
       to: s("to", 200), facts: s("facts"), request: s("request"),
     });
+    await countAi(g.s.cid);
     return NextResponse.json(r);
   } catch (e) {
     console.error("[ai/mail]", e);

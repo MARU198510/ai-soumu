@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { aiErrorMessage, runAssistant, type ChatTurn } from "@/lib/ai";
 import { aiGuard } from "@/lib/ai-guard";
+import { countAi } from "@/lib/license";
 
 export const maxDuration = 120;
 
@@ -15,7 +16,9 @@ export async function POST(req: Request) {
   // 先頭は利用者の発言にそろえる
   while (history.length && history[0].role !== "user") history.shift();
   try {
-    return NextResponse.json(await runAssistant(g.s, history));
+    const r = await runAssistant(g.s, history);
+    await countAi(g.s.cid);
+    return NextResponse.json(r);
   } catch (e) {
     console.error("[ai/chat]", e);
     return NextResponse.json({ error: aiErrorMessage(e) }, { status: 502 });

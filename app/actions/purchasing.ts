@@ -1,6 +1,7 @@
 "use server";
 import { redirect } from "next/navigation";
 import { db } from "@/lib/db";
+import { limitProblem } from "@/lib/license";
 import { audit, requireAdmin } from "@/lib/auth";
 import { attempt, back, int, str } from "@/lib/action";
 import { OpError } from "@/lib/errors";
@@ -83,6 +84,8 @@ export async function addWarehouse(f: FormData) {
   const s = await requireAdmin();
   const name = str(f, "name");
   if (!name) back("/inventory", { error: "倉庫・店舗の名前を入力してください" });
+  const over = await limitProblem("warehouses");
+  if (over) back("/inventory", { error: over });
   await db.warehouse.create({ data: { companyId: s.cid, name } });
   await audit(s, "倉庫・店舗を追加", name);
   back("/inventory", { ok: `「${name}」を追加しました` });
