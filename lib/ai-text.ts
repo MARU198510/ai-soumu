@@ -28,7 +28,7 @@ export function unknownNumbers(answer: string, sources: string[]): string[] {
   };
   const bad = new Set<string>();
   // 日付・番号（年や - / 英字につながる数字）は対象にしない
-  for (const m of norm(answer).matchAll(/(?<![\d.\-/A-Za-z])(\d+(?:\.\d+)?)(万)?(?![\d.\-/年月A-Za-z%])/g)) {
+  for (const m of norm(answer).matchAll(/(?<![\d.\-/A-Za-z])(\d+(?:\.\d+)?)(万)?(?!\s*[年月]|[\d.\-/A-Za-z%])/g)) {
     const n = Number(m[1]) * (m[2] ? 10000 : 1);
     if (n < 1000 || known.has(n)) continue;
     if (!near(n, m[2] ? (m[1].includes(".") ? 1000 : 10000) : 1)) bad.add(`${Number(m[1]).toLocaleString("en-US")}${m[2] ?? ""}`);
