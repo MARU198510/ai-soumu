@@ -148,7 +148,7 @@ export default async function ForecastPage({ searchParams }: { searchParams: SP 
         </section>
       </div>
 
-      <ForecastAi enabled={aiEnabled()} query={new URLSearchParams(Object.entries(q).filter(([, v]) => v) as [string, string][]).toString()} />
+      <ForecastAi enabled={await aiEnabled()} query={new URLSearchParams(Object.entries(q).filter(([, v]) => v) as [string, string][]).toString()} />
     </>
   );
 }

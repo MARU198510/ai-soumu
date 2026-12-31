@@ -23,7 +23,7 @@ export function ForecastAi({ enabled, query }: { enabled: boolean; query: string
         <div><h2 style={{ margin: 0 }}>AIの解説</h2><p className="small mut" style={{ margin: 0 }}>上の予測（「もしも」の条件を含む）をAIが読み解き、気づいた点と打ち手をまとめます。</p></div>
         <div className="actions"><button className="btn pri" onClick={go} disabled={!enabled || busy}>{busy ? "読み解いています…" : note ? "もう一度" : "AIに解説してもらう"}</button></div>
       </div>
-      {!enabled && <div className="alert warn" role="status" style={{ marginBottom: 0 }}>AIの解説を使うには、サーバーの環境変数 <code>ANTHROPIC_API_KEY</code> を設定してください。予測そのものはAIなしで使えます。</div>}
+      {!enabled && <div className="alert warn" role="status" style={{ marginBottom: 0 }}>AIの解説を使うには、AIの準備が必要です。準備のしかたは「AIアシスタント」の画面に出ます。予測そのものはAIなしで使えます。</div>}
       {err && <div className="alert ng" role="alert" style={{ marginBottom: 0 }}>{err}</div>}
       {note && (
         <div aria-live="polite">
