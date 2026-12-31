@@ -1,6 +1,7 @@
 "use client";
 import { useState } from "react";
 import { registerReadInvoice } from "@/app/actions/ai";
+import { prepareForLocalAi } from "@/components/prepareInvoice";
 
 type Read = {
   vendor: string; registration_number: string; invoice_number: string; issue_date: string; due_date: string;
@@ -8,17 +9,25 @@ type Read = {
   lines: { description: string; quantity: number; unit_price: number; amount: number }[];
 };
 
-export function InvoiceReader({ enabled, accounts }: { enabled: boolean; accounts: readonly { code: string; name: string }[] }) {
+export function InvoiceReader({ enabled, local, accounts }: { enabled: boolean; local: boolean; accounts: readonly { code: string; name: string }[] }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const [r, setR] = useState<Read | null>(null);
+  const [note, setNote] = useState("");
   const [name, setName] = useState("");
 
   async function upload(file: File | undefined) {
     if (!file) return;
-    setBusy(true); setErr(""); setR(null); setName(file.name);
-    const fd = new FormData(); fd.append("file", file);
+    setBusy(true); setErr(""); setNote(""); setR(null); setName(file.name);
+    const fd = new FormData();
     try {
+      if (local) {
+        const p = await prepareForLocalAi(file).catch(() => null);
+        if (!p) { setErr("このファイルを開けませんでした。パスワード付きのPDFや壊れたファイルでないか確かめてください。"); return; }
+        p.images.forEach((b, i) => fd.append("file", b, `page${i + 1}.jpg`));
+        fd.append("text", p.text);
+        if (p.skipped) setNote(`このPDFは${p.skipped + p.images.length}ページあります。無料AIでは先頭の${p.images.length}ページだけを読み取ります。`);
+      } else fd.append("file", file);
       const res = await fetch("/api/ai/read", { method: "POST", body: fd });
       const j = await res.json().catch(() => ({ error: "通信に失敗しました。" }));
       if (res.ok) setR(j); else setErr(j.error ?? "読み取れませんでした。");
@@ -31,11 +40,12 @@ export function InvoiceReader({ enabled, accounts }: { enabled: boolean; account
       <section className="card">
         <h2>1. ファイルを選ぶ</h2>
         <label className="drop">
-          <b>{busy ? "読み取っています…（10〜30秒ほど）" : "請求書・領収書の写真かPDFを選ぶ"}</b>
+          <b>{busy ? `読み取っています…（${local ? "数分かかることがあります" : "10〜30秒ほど"}）` : "請求書・領収書の写真かPDFを選ぶ"}</b>
           <span className="small mut">PNG・JPEG・WebP・PDF（10MBまで）{name && `／選択中：${name}`}</span>
           <input type="file" accept="image/png,image/jpeg,image/webp,application/pdf" style={{ display: "none" }} disabled={!enabled || busy}
             onChange={(e) => upload(e.target.files?.[0])} />
         </label>
+        {note && <div className="alert warn" role="status" style={{ marginTop: 12 }}>{note}</div>}
         {err && <div className="alert ng" role="alert" style={{ marginTop: 12 }}>{err}</div>}
         {r && r.lines.length > 0 && (
           <div className="tbl" style={{ marginTop: 16 }}>

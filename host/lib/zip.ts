@@ -32,7 +32,7 @@ export function makeZip(files: { name: string; data: Buffer }[], now = new Date(
 
 // お客さまに渡すものだけを列挙する。.env（キー）・host（運営管理）は入れない
 const DIRS = ["app", "components", "lib", "prisma", "scripts", "public"];
-const FILES = [".env.example", ".gitattributes", "README.md", "instrumentation.ts", "middleware.ts", "next.config.ts", "package.json", "package-lock.json", "tsconfig.json", "start-windows.bat", "setup-db-windows.bat", "demo-windows.bat"];
+const FILES = [".env.example", ".gitattributes", "README.md", "instrumentation.ts", "middleware.ts", "next.config.ts", "package.json", "package-lock.json", "tsconfig.json", "start-windows.bat", "setup-db-windows.bat", "setup-ai-windows.bat", "demo-windows.bat"];
 
 /** AI総務本体のフォルダから、配布するファイルを集める */
 export function collectApp(root: string) {

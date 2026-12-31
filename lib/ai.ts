@@ -7,20 +7,54 @@ import { audit } from "./auth";
 import { buildForecast, forecastBrief, parseScenario } from "./forecast-data";
 import { buildStockPlan, parsePlanSettings } from "./stock-plan-data";
 import { todayStr } from "./format";
+import { parseJpDate } from "./jp-date";
 import type { Session } from "./session";
+import { manNumbers } from "./ai-text";
+import { ollamaAssistant, OllamaError, ollamaJson, ollamaState, type OllamaState, type OllamaTool } from "./ai-ollama";
 
 export const AI_MODEL = "claude-opus-5-5";
 // 安全上の理由で断られた場合は、API 側で別のモデルに自動で切り替える
 const FALLBACK = { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" as const };
 
-/** APIキーが設定されているか（未設定なら画面で設定方法を案内する） */
-export const aiEnabled = () => Boolean(process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN);
+const hasKey = () => Boolean(process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN);
+/** 使うAI。APIキーがあれば Claude、なければPCの中の無料AI（Ollama）。AI_PROVIDER で固定もできる */
+export function aiProvider(): "claude" | "ollama" {
+  const p = process.env.AI_PROVIDER?.trim().toLowerCase();
+  return p === "claude" || p === "ollama" ? p : hasKey() ? "claude" : "ollama";
+}
+
+export type AiStatus = { provider: "claude"; enabled: boolean } | { provider: "ollama"; enabled: boolean; state: OllamaState };
+/** AIが使える状態か（使えないときは画面で準備のしかたを案内する） */
+export async function aiStatus(): Promise<AiStatus> {
+  if (aiProvider() === "claude") return { provider: "claude", enabled: hasKey() };
+  const state = await ollamaState();
+  return { provider: "ollama", enabled: state.ok, state };
+}
+export const aiEnabled = async () => (await aiStatus()).enabled;
+
+/** 使えないときの案内 */
+export function aiSetupMessage(st: AiStatus): string {
+  if (st.provider === "claude") return "AI機能はまだ使えません。.env の ANTHROPIC_API_KEY にAPIキーを設定してください。";
+  if (st.state.ok) return "";
+  return st.state.reason === "down"
+    ? "無料AI（Ollama）が動いていません。まだ入れていない場合は、AI総務のフォルダの setup-ai-windows.bat を実行してください。入れてある場合は、スタートメニューから「Ollama」を起動して、この画面を開き直してください。"
+    : `無料AIのモデル（${st.state.model}）がまだ入っていません。AI総務のフォルダの setup-ai-windows.bat を実行してください。`;
+}
+
+/** 使う Ollama のモデル。Claude を使うときは null */
+async function localModel(): Promise<string | null> {
+  if (aiProvider() === "claude") return null;
+  const st = await ollamaState();
+  if (!st.ok) throw new OllamaError(aiSetupMessage({ provider: "ollama", enabled: false, state: st }));
+  return st.model;
+}
 
 let _client: Anthropic | null = null;
 const client = () => (_client ??= new Anthropic());
 
 /** API エラーを利用者向けの日本語にする */
 export function aiErrorMessage(e: unknown): string {
+  if (e instanceof OllamaError) return e.message;
   if (e instanceof Anthropic.AuthenticationError) return "AIのAPIキーが正しくありません。設定を確認してください。";
   if (e instanceof Anthropic.RateLimitError) return "AIが混み合っています。少し待ってからもう一度お試しください。";
   if (e instanceof Anthropic.BadRequestError) return "AIへの依頼内容に問題がありました（ファイルが大きすぎる・形式が違うなど）。";
@@ -30,6 +64,17 @@ export function aiErrorMessage(e: unknown): string {
 }
 
 const json = (v: unknown) => JSON.stringify(v);
+
+// 小さいモデル向けの念押し
+const JAPANESE_ONLY = "必ず自然な日本語だけで書き、中国語の漢字や言い回し（过・请・是・否など）を使わないでください。";
+const LOCAL_RULES = [
+  JAPANESE_ONLY,
+  "期限切れかどうかは「期限切れ」「期限内」と書いてください。",
+  "金額はツールの結果の数字をそのまま写してください。聞かれたことだけに答え、頼まれていない内訳や推測の理由を付け足さないでください。",
+  "前月や前年と比べるときは、比べる月も含めた期間（from を前月など）でツールを呼んでください。",
+  "topCustomers は調べた期間全体の合計です。「今月の」顧客別の売上として書かないでください。",
+].join("\n");
+const WRITE_TOOLS = new Set(["create_customer", "add_customer_note"]);
 
 export type ChatTurn = { role: "user" | "assistant"; text: string };
 export type ChatResult = { text: string; links: { label: string; href: string }[] };
@@ -161,6 +206,15 @@ export async function runAssistant(s: Session, history: ChatTurn[]): Promise<Cha
     "それ以外の登録・変更・削除（請求書の発行、給与の確定など）はできません。該当する画面で行うよう案内してください。",
   ].join("\n");
 
+  const model = await localModel();
+  if (model) {
+    // 小さいモデルは頼まれていない登録をすることがあるので、登録用のツールは、登録を頼む言葉があるときだけ渡す
+    const asked = history.filter((t) => t.role === "user").slice(-3).some((t) => /登録|追加|記録|残し|残す|メモ/.test(t.text));
+    const usable = (tools as unknown as OllamaTool[]).filter((t) => asked || !WRITE_TOOLS.has(t.name));
+    const text = await ollamaAssistant(model, `${system}\n${LOCAL_RULES}\n今日の日付: ${todayStr()}`, history.slice(-8).map((t) => ({ role: t.role, content: t.text })), usable);
+    return { text: text || "うまく答えられませんでした。聞き方を変えてお試しください。", links };
+  }
+
   const messages = history.slice(-20).map((t) => ({ role: t.role, content: t.text }));
   const final = await client().beta.messages.toolRunner({
     model: AI_MODEL,
@@ -198,24 +252,47 @@ export type ReadInvoice = z.infer<typeof InvoiceSchema>;
 
 export const OCR_TYPES = ["image/png", "image/jpeg", "image/webp", "image/gif", "application/pdf"] as const;
 
-/** 請求書・領収書の画像やPDFから項目を読み取る */
-export async function readInvoiceFile(data: Buffer, mediaType: (typeof OCR_TYPES)[number]): Promise<ReadInvoice> {
-  const b64 = data.toString("base64");
-  const file =
-    mediaType === "application/pdf"
-      ? ({ type: "document", source: { type: "base64", media_type: "application/pdf", data: b64 } } as const)
-      : ({ type: "image", source: { type: "base64", media_type: mediaType, data: b64 } } as const);
+// 小さいモデルは日付の計算（令和→西暦）を間違えやすいので、見たまま写させてプログラムで直す
+const LocalInvoiceSchema = InvoiceSchema.extend({
+  issue_date: z.string().describe("発行日。書かれているとおりに写す（例 令和8年4月1日）。なければ空文字"),
+  due_date: z.string().describe("支払期限。書かれているとおりに写す。なければ空文字"),
+});
+
+export type InvoiceFile = { data: Buffer; type: (typeof OCR_TYPES)[number] };
+
+/** 請求書・領収書の画像やPDFから項目を読み取る。text はPDFに入っている文字（無料AIのとき画面側で取り出す） */
+export async function readInvoiceFile(files: InvoiceFile[], text = ""): Promise<ReadInvoice> {
   const accounts = EXPENSE_ACCOUNTS.map((a) => `${a.code}=${a.name}`).join("、");
+  const ask = `この請求書（または領収書）から項目を読み取ってください。金額は円の整数。勘定科目は次から選んでください: ${accounts}。商品の仕入なら141です。`;
+  const model = await localModel();
+  if (model) {
+    const r = await ollamaJson(model, LocalInvoiceSchema, {
+      user: [
+        "この請求書（または領収書）から項目を読み取ってください。金額は円の整数。書かれていることだけを写し、無い項目は空文字か0にしてください。",
+        "発行元は請求書を出した側の会社です。「御中」「様」が付く宛先ではありません。",
+        `勘定科目は次から選んでください: ${accounts}。文房具・コピー用紙・トナー・備品は651、電話・ネット・切手・ソフトの利用料は641、電気・ガス・水道は631、家賃は621、店で売るための商品だけ141、どれでもなければ699です。`,
+        text && `\n--- 請求書の文字（｜は表の列の区切り） ---\n${text}`,
+      ].filter(Boolean).join("\n"),
+      images: text ? [] : files.map((f) => f.data.toString("base64")), maxTokens: 4000,
+    });
+    if (!r) throw new Error("読み取れませんでした。");
+    // 数量と品名の数字（「5000枚」など）を取り違えることがあるので、単価と金額から割り切れるときは直す
+    const v = r.value, lines = v.lines.map((l) => (l.unit_price > 0 && l.quantity * l.unit_price !== l.amount && l.amount % l.unit_price === 0 ? { ...l, quantity: l.amount / l.unit_price } : l));
+    return { ...v, lines, issue_date: parseJpDate(v.issue_date), due_date: parseJpDate(v.due_date) };
+  }
+  const blocks = files.map((f) => {
+    const b64 = f.data.toString("base64");
+    return f.type === "application/pdf"
+      ? ({ type: "document", source: { type: "base64", media_type: "application/pdf", data: b64 } } as const)
+      : ({ type: "image", source: { type: "base64", media_type: f.type, data: b64 } } as const);
+  });
   const res = await client().beta.messages.parse({
     model: AI_MODEL,
     max_tokens: 16000,
     ...FALLBACK,
     messages: [{
       role: "user",
-      content: [
-        file,
-        { type: "text", text: `この請求書（または領収書）から項目を読み取ってください。金額は円の整数。勘定科目は次から選んでください: ${accounts}。商品の仕入なら141です。` },
-      ],
+      content: [...blocks, { type: "text", text: ask }],
     }],
     output_config: { format: betaZodOutputFormat(InvoiceSchema) },
   });
@@ -229,23 +306,28 @@ const MailSchema = z.object({ subject: z.string(), body: z.string() });
 export type MailDraft = z.infer<typeof MailSchema>;
 
 export async function draftEmail(p: { purpose: string; tone: string; company: string; sender: string; to?: string; facts: string; request: string }): Promise<MailDraft> {
+  const system = "日本のビジネスメールの文面を作ります。宛名、あいさつ、本文、結び、署名の順で、自然で失礼のない日本語にしてください。事実として渡された金額・日付・番号だけを使い、無い情報を作らないでください。不明な箇所は【 】で空欄にしてください。";
+  const user = [
+    `目的: ${p.purpose}`,
+    `文体: ${p.tone}`,
+    `送信者: ${p.company} ${p.sender}`,
+    p.to ? `宛先: ${p.to}` : "宛先: 【宛先】",
+    p.facts ? `使ってよい事実:\n${p.facts}` : "",
+    p.request ? `追加の要望: ${p.request}` : "",
+  ].filter(Boolean).join("\n");
+  const model = await localModel();
+  if (model) {
+    const r = await ollamaJson(model, MailSchema, { system: `${system}\n${JAPANESE_ONLY}`, user, maxTokens: 2500, writing: true });
+    if (!r) throw new OllamaError("文面を作れませんでした。もう一度お試しください。");
+    return r.unsure.length ? { ...r.value, body: `【要確認：${r.unsure.join("、")} は、入力した事実にない数字です】\n\n${r.value.body}` } : r.value;
+  }
   const res = await client().beta.messages.parse({
     model: AI_MODEL,
     max_tokens: 4000,
     output_config: { effort: "low", format: betaZodOutputFormat(MailSchema) },
     ...FALLBACK,
-    system: "日本のビジネスメールの文面を作ります。宛名、あいさつ、本文、結び、署名の順で、自然で失礼のない日本語にしてください。事実として渡された金額・日付・番号だけを使い、無い情報を作らないでください。不明な箇所は【 】で空欄にしてください。",
-    messages: [{
-      role: "user",
-      content: [
-        `目的: ${p.purpose}`,
-        `文体: ${p.tone}`,
-        `送信者: ${p.company} ${p.sender}`,
-        p.to ? `宛先: ${p.to}` : "宛先: 【宛先】",
-        p.facts ? `使ってよい事実:\n${p.facts}` : "",
-        p.request ? `追加の要望: ${p.request}` : "",
-      ].filter(Boolean).join("\n"),
-    }],
+    system,
+    messages: [{ role: "user", content: user }],
   });
   if (res.stop_reason === "refusal" || !res.parsed_output) throw new Error("文面を作れませんでした。");
   return res.parsed_output;
@@ -261,18 +343,26 @@ const ForecastNoteSchema = z.object({
 export type ForecastNote = z.infer<typeof ForecastNoteSchema>;
 
 export async function explainForecast(brief: unknown): Promise<ForecastNote> {
+  const system = [
+    "あなたは中小企業の経営者を支える財務アドバイザーです。業務システム「AI総務」が計算した売上予測と資金繰り表を、経営者にわかりやすく解説します。",
+    "渡されたデータの数字だけを使い、数字を作らないでください。金額は「123万円」のように丸めてかまいません。",
+    "資金が足りなくなる月や、安全の目安（1か月分の支出）を下回る月があれば最優先で伝えてください。",
+    "予測には幅があることを踏まえ、断定しすぎないでください。専門用語は避け、短い日本語で書いてください。",
+  ].join("\n");
+  const user = `次の予測データを解説してください。\n${JSON.stringify(brief)}`;
+  const model = await localModel();
+  if (model) {
+    const r = await ollamaJson(model, ForecastNoteSchema, { system: `${system}\n${JAPANESE_ONLY}`, user: `次の予測データを解説してください。\n${manNumbers(brief)}`, maxTokens: 2500, writing: true });
+    if (!r) throw new OllamaError("解説を作れませんでした。もう一度お試しください。");
+    return r.unsure.length ? { ...r.value, points: [...r.value.points, { tone: "caution", text: `この解説の ${r.unsure.join("、")} は、予測の表で確かめられない数字です。上の表の数字を優先してください。` }] } : r.value;
+  }
   const res = await client().beta.messages.parse({
     model: AI_MODEL,
     max_tokens: 8000,
     output_config: { effort: "medium", format: betaZodOutputFormat(ForecastNoteSchema) },
     ...FALLBACK,
-    system: [
-      "あなたは中小企業の経営者を支える財務アドバイザーです。業務システム「AI総務」が計算した売上予測と資金繰り表を、経営者にわかりやすく解説します。",
-      "渡されたデータの数字だけを使い、数字を作らないでください。金額は「123万円」のように丸めてかまいません。",
-      "資金が足りなくなる月や、安全の目安（1か月分の支出）を下回る月があれば最優先で伝えてください。",
-      "予測には幅があることを踏まえ、断定しすぎないでください。専門用語は避け、短い日本語で書いてください。",
-    ].join("\n"),
-    messages: [{ role: "user", content: `次の予測データを解説してください。\n${JSON.stringify(brief)}` }],
+    system,
+    messages: [{ role: "user", content: user }],
   });
   if (res.stop_reason === "refusal" || !res.parsed_output) throw new Error("解説を作れませんでした。");
   return res.parsed_output;

@@ -1,16 +1,16 @@
 import { requireAdmin } from "@/lib/auth";
-import { aiEnabled } from "@/lib/ai";
+import { aiSetupMessage, aiStatus } from "@/lib/ai";
 import { AiTabs } from "@/components/AiTabs";
 
 export default async function AiLayout({ children }: { children: React.ReactNode }) {
   await requireAdmin();
+  const st = await aiStatus();
   return (
     <>
       <AiTabs />
-      {!aiEnabled() && (
-        <div className="alert warn" role="status">
-          AI機能はまだ使えません。サーバーの環境変数 <code>ANTHROPIC_API_KEY</code> にAnthropicのAPIキーを設定すると使えるようになります（設定方法はREADMEを参照）。
-        </div>
+      {!st.enabled && <div className="alert warn" role="status">{aiSetupMessage(st)}</div>}
+      {st.provider === "ollama" && st.state.ok && (
+        <p className="small mut">このPCの中で動く無料のAI（{st.state.model}）を使っています。入力した内容は外部に送られません。答えが出るまで数十秒から数分かかることがあります。</p>
       )}
       {children}
     </>
